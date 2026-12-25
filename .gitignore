@@ -1,0 +1,6 @@
+# 개인 설계 사진 및 로컬 실행용 스크립트 제외 (웹 배포 파일만 GitHub에 올림)
+data/
+*.bat
+*.ps1
+.DS_Store
+Thumbs.db

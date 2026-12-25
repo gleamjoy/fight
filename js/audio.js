@@ -1,0 +1,442 @@
+// Procedural Web Audio API sound engine for Colosseum Magic Arena
+window.GameAudio = (function () {
+    let ctx = null;
+    let masterGain = null;
+    let muted = false;
+
+    // Continuous sound nodes (laser & telekinesis)
+    let laserNodes = null;
+    let teleNodes = null;
+
+    function ensureContext() {
+        if (!ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return null;
+            ctx = new AudioCtx();
+            masterGain = ctx.createGain();
+            masterGain.gain.value = muted ? 0 : 0.45;
+            masterGain.connect(ctx.destination);
+        }
+        if (ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+        }
+        return ctx;
+    }
+
+    function setMuted(isMuted) {
+        muted = !!isMuted;
+        if (masterGain && ctx) {
+            masterGain.gain.setTargetAtTime(muted ? 0 : 0.45, ctx.currentTime, 0.03);
+        }
+    }
+
+    function isMuted() {
+        return muted;
+    }
+
+    // Start/update continuous laser wave sound
+    function setLaserActive(active) {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+
+        if (active) {
+            if (!laserNodes) {
+                const gain = c.createGain();
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.24, now + 0.04);
+
+                const filter = c.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(900, now);
+                filter.Q.setValueAtTime(2.5, now);
+
+                const osc1 = c.createOscillator();
+                osc1.type = 'sawtooth';
+                osc1.frequency.setValueAtTime(140, now);
+
+                const osc2 = c.createOscillator();
+                osc2.type = 'triangle';
+                osc2.frequency.setValueAtTime(420, now);
+
+                // Wave pulse LFO for "레이저파" feel
+                const lfo = c.createOscillator();
+                lfo.type = 'sine';
+                lfo.frequency.setValueAtTime(18, now);
+                const lfoGain = c.createGain();
+                lfoGain.gain.setValueAtTime(280, now);
+                lfo.connect(lfoGain);
+                lfoGain.connect(filter.frequency);
+
+                osc1.connect(filter);
+                osc2.connect(filter);
+                filter.connect(gain);
+                gain.connect(masterGain);
+
+                osc1.start(now);
+                osc2.start(now);
+                lfo.start(now);
+
+                laserNodes = { gain, filter, osc1, osc2, lfo };
+            }
+        } else if (laserNodes) {
+            const nodes = laserNodes;
+            laserNodes = null;
+            nodes.gain.gain.cancelScheduledValues(now);
+            nodes.gain.gain.setTargetAtTime(0.0001, now, 0.04);
+            setTimeout(() => {
+                try {
+                    nodes.osc1.stop();
+                    nodes.osc2.stop();
+                    nodes.lfo.stop();
+                    nodes.gain.disconnect();
+                } catch (e) {}
+            }, 180);
+        }
+    }
+
+    // Start/update continuous telekinesis levitation hum
+    function setTelekinesisActive(active) {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+
+        if (active) {
+            if (!teleNodes) {
+                const gain = c.createGain();
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.22, now + 0.08);
+
+                const osc1 = c.createOscillator();
+                osc1.type = 'sine';
+                osc1.frequency.setValueAtTime(196, now);
+
+                const osc2 = c.createOscillator();
+                osc2.type = 'triangle';
+                osc2.frequency.setValueAtTime(294, now);
+
+                const lfo = c.createOscillator();
+                lfo.type = 'sine';
+                lfo.frequency.setValueAtTime(5.5, now);
+                const lfoGain = c.createGain();
+                lfoGain.gain.setValueAtTime(14, now);
+                lfo.connect(lfoGain);
+                lfoGain.connect(osc2.frequency);
+
+                osc1.connect(gain);
+                osc2.connect(gain);
+                gain.connect(masterGain);
+
+                osc1.start(now);
+                osc2.start(now);
+                lfo.start(now);
+
+                teleNodes = { gain, osc1, osc2, lfo };
+            }
+        } else if (teleNodes) {
+            const nodes = teleNodes;
+            teleNodes = null;
+            nodes.gain.gain.cancelScheduledValues(now);
+            nodes.gain.gain.setTargetAtTime(0.0001, now, 0.05);
+            setTimeout(() => {
+                try {
+                    nodes.osc1.stop();
+                    nodes.osc2.stop();
+                    nodes.lfo.stop();
+                    nodes.gain.disconnect();
+                } catch (e) {}
+            }, 200);
+        }
+    }
+
+    function playGrab() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(260, now);
+        osc.frequency.exponentialRampToValueAtTime(680, now + 0.16);
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.23);
+    }
+
+    function playMassLift() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        [220, 330, 440, 660].forEach((freq, i) => {
+            const osc = c.createOscillator();
+            const gain = c.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq * 0.7, now + i * 0.03);
+            osc.frequency.exponentialRampToValueAtTime(freq * 1.5, now + i * 0.03 + 0.35);
+            gain.gain.setValueAtTime(0.18, now + i * 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.03 + 0.42);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(now + i * 0.03);
+            osc.stop(now + i * 0.03 + 0.45);
+        });
+    }
+
+    function playForceThrow() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.25);
+        const filter = c.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1600, now);
+        filter.frequency.exponentialRampToValueAtTime(220, now + 0.25);
+
+        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.28);
+    }
+
+    function playSlam(intensity) {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const amp = Math.min(1, Math.max(0.25, intensity || 0.7));
+
+        // Sub-bass thud
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(135, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.28);
+        gain.gain.setValueAtTime(0.55 * amp, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.34);
+
+        // Short noise crunch
+        const bufSize = Math.floor(c.sampleRate * 0.14);
+        const buf = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.3));
+        }
+        const noise = c.createBufferSource();
+        noise.buffer = buf;
+        const nFilter = c.createBiquadFilter();
+        nFilter.type = 'lowpass';
+        nFilter.frequency.value = 650;
+        const nGain = c.createGain();
+        nGain.gain.value = 0.35 * amp;
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(masterGain);
+        noise.start(now);
+    }
+
+    function playHit() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(620 + Math.random() * 180, now);
+        osc.frequency.exponentialRampToValueAtTime(180, now + 0.06);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.08);
+    }
+
+    function playKatanaSlash(step) {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const isFinisher = (step % 4) === 3;
+
+        // Sharp air-slicing white noise sweep (whoosh!)
+        const dur = isFinisher ? 0.28 : 0.17;
+        const bufSize = Math.floor(c.sampleRate * dur);
+        const buf = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+            const t = i / bufSize;
+            const env = Math.sin(t * Math.PI) * Math.exp(-t * 2.2);
+            data[i] = (Math.random() * 2 - 1) * env;
+        }
+        const noise = c.createBufferSource();
+        noise.buffer = buf;
+
+        const filter = c.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(isFinisher ? 2600 : 1800 + (step % 3) * 350, now);
+        filter.frequency.exponentialRampToValueAtTime(380, now + dur);
+        filter.Q.value = 1.6;
+
+        const nGain = c.createGain();
+        nGain.gain.value = isFinisher ? 0.52 : 0.36;
+
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(masterGain);
+        noise.start(now);
+
+        // Metallic steel blade shimmer ring
+        const osc = c.createOscillator();
+        const oGain = c.createGain();
+        osc.type = 'triangle';
+        const baseF = isFinisher ? 1180 : 920 + (step % 3) * 140;
+        osc.frequency.setValueAtTime(baseF, now);
+        osc.frequency.exponentialRampToValueAtTime(baseF * 0.45, now + dur * 1.1);
+        oGain.gain.setValueAtTime(isFinisher ? 0.24 : 0.14, now);
+        oGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 1.15);
+        osc.connect(oGain);
+        oGain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + dur * 1.2);
+    }
+
+    function playKatanaHit() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(860 + Math.random() * 240, now);
+        osc.frequency.exponentialRampToValueAtTime(160, now + 0.08);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.1);
+    }
+
+    function playZombieDeath() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(190 + Math.random() * 50, now);
+        osc.frequency.exponentialRampToValueAtTime(48, now + 0.28);
+        const filter = c.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 500;
+        gain.gain.setValueAtTime(0.24, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.32);
+    }
+
+    function playPlayerHurt() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(120, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+        gain.gain.setValueAtTime(0.4, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.26);
+    }
+
+    function playWaveHorn() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        // Epic brass-like Colosseum horn chord
+        const freqs = [110, 165, 220];
+        freqs.forEach((f, idx) => {
+            const osc = c.createOscillator();
+            const gain = c.createGain();
+            const filter = c.createBiquadFilter();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(f * 0.96, now);
+            osc.frequency.linearRampToValueAtTime(f, now + 0.25);
+            osc.frequency.setValueAtTime(f, now + 1.0);
+            osc.frequency.linearRampToValueAtTime(f * 0.98, now + 1.5);
+
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(320, now);
+            filter.frequency.linearRampToValueAtTime(950, now + 0.35);
+            filter.frequency.linearRampToValueAtTime(300, now + 1.5);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(idx === 0 ? 0.24 : 0.14, now + 0.22);
+            gain.gain.setValueAtTime(idx === 0 ? 0.22 : 0.12, now + 0.95);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 1.55);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(masterGain);
+            osc.start(now);
+            osc.stop(now + 1.6);
+        });
+    }
+
+    function playWaveClear() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const notes = [330, 440, 554.37, 659.25];
+        notes.forEach((freq, i) => {
+            const t = now + i * 0.1;
+            const osc = c.createOscillator();
+            const gain = c.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.22, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(t);
+            osc.stop(t + 0.48);
+        });
+    }
+
+    return {
+        ensureContext,
+        setMuted,
+        isMuted,
+        setLaserActive,
+        setTelekinesisActive,
+        playGrab,
+        playMassLift,
+        playForceThrow,
+        playSlam,
+        playHit,
+        playKatanaSlash,
+        playKatanaHit,
+        playZombieDeath,
+        playPlayerHurt,
+        playWaveHorn,
+        playWaveClear
+    };
+})();

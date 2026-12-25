@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0d0a14">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161026'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23ffd573' stroke-width='4'/%3E%3Cpath d='M32 14 L38 32 L32 50 L26 32 Z' fill='%2345f5ff'/%3E%3C/svg%3E">
+    <title>콜로세움 마력 아레나 — 1인칭 좀비 서바이벌</title>
+    <link rel="stylesheet" href="css/style.css?v=5">
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <!-- Damage Red Vignette -->
+    <div id="damage-vignette"></div>
+
+    <!-- ==========================================
+         IN-GAME HUD
+         ========================================== -->
+    <div id="hud" class="hidden">
+        <!-- Top Left: Score & Combo -->
+        <div class="hud-top-left">
+            <div class="stat-pill">
+                <span class="pill-label">SCORE</span>
+                <span id="score-val" class="pill-value">0</span>
+            </div>
+            <div class="stat-pill small">
+                <span class="pill-label">BEST</span>
+                <span id="best-wave-val" class="pill-value gold">WAVE 1</span>
+            </div>
+            <div id="combo-badge" class="combo-badge">2 COMBO!</div>
+        </div>
+
+        <!-- Top Center: Wave Status & Boss HP -->
+        <div class="hud-top-center">
+            <div class="wave-box">
+                <div class="wave-title">WAVE <span id="wave-num">1</span></div>
+                <div class="wave-sub">남은 좀비 <strong id="zombies-left">0</strong></div>
+            </div>
+            <div id="boss-bar-wrap" class="boss-bar-wrap">
+                <div id="boss-bar-text" class="boss-bar-text">콜로세움 군주</div>
+                <div class="boss-bar-track">
+                    <div id="boss-bar-fill" class="boss-bar-fill"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top Right: Kill Feed & Mobile Pause Button -->
+        <div class="hud-top-right">
+            <button id="btn-pause-hud" class="hud-pause-btn" type="button" aria-label="일시정지">⏸</button>
+            <div id="kill-feed" class="kill-feed"></div>
+        </div>
+
+        <!-- Center: Wave Announcement Banner -->
+        <div id="wave-banner" class="wave-banner">
+            <div id="wave-banner-title" class="wave-banner-title">WAVE 1</div>
+            <div id="wave-banner-sub" class="wave-banner-sub">콜로세움 성문이 열렸습니다!</div>
+        </div>
+
+        <!-- Center: Dynamic Arcane Crosshair -->
+        <div id="crosshair" class="crosshair">
+            <div class="ch-ring"></div>
+            <div class="ch-dot"></div>
+            <div id="hit-marker" class="hit-marker"></div>
+        </div>
+        <div id="target-hint" class="target-hint"></div>
+
+        <!-- Bottom Left: Invincible Status & Flight Mode -->
+        <div class="hud-bottom-left">
+            <div class="hp-header">
+                <span>상태 (무적)</span>
+                <span id="hp-text">∞ 무적 (INVINCIBLE)</span>
+            </div>
+            <div class="hp-track">
+                <div id="hp-fill" class="hp-fill invincible"></div>
+            </div>
+            <div id="flight-badge" class="flight-badge">Space 누르면 바로 날기! (떼면 공중 정지)</div>
+            <div class="controls-mini">이동: WASD / 방향키 · 날기: Space · 내려오기: Shift</div>
+        </div>
+
+        <!-- Bottom Right: Infinite Magic (No Cooldown!) Abilities -->
+        <div class="hud-bottom-right">
+            <div class="mana-header">
+                <span class="mana-infinity">∞ 마력</span>
+                <span class="mana-tag">쿨타임 없음</span>
+            </div>
+            <div class="ability-grid">
+                <div id="ability-laser" class="ability-card laser">
+                    <div class="ab-key">좌클릭 / 1</div>
+                    <div class="ab-name">레이저파</div>
+                    <div class="ab-cd">자동조준 ∞</div>
+                </div>
+                <div id="ability-tele" class="ability-card tele">
+                    <div class="ab-key">우클릭 / 2</div>
+                    <div class="ab-name">부양/던지기</div>
+                    <div class="ab-cd">1클릭 ∞</div>
+                </div>
+                <div id="ability-katana" class="ability-card katana">
+                    <div class="ab-key">E / 3 / 휠</div>
+                    <div class="ab-name">카타나</div>
+                    <div class="ab-cd">연속 검기 ∞</div>
+                </div>
+                <div id="ability-mass" class="ability-card mass">
+                    <div class="ab-key">F / 4</div>
+                    <div class="ab-name">전부 띄우기</div>
+                    <div class="ab-cd">∞ 즉시</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==========================================
+             MOBILE MULTI-TOUCH CONTROLS
+             ========================================== -->
+        <div id="mobile-controls" class="mobile-controls">
+            <!-- Left Thumb: Virtual Movement Joystick -->
+            <div id="mobile-joystick-zone" class="joy-zone">
+                <div id="joy-base" class="joy-base">
+                    <div id="joy-knob" class="joy-knob"></div>
+                </div>
+                <div class="joy-label">이동</div>
+            </div>
+
+            <!-- Right Thumb: Flight, Magic & Katana Buttons -->
+            <div class="mobile-actions">
+                <div class="m-flight-row">
+                    <button id="mbtn-fly-up" class="mbtn mbtn-fly" type="button">▲ 날기</button>
+                    <button id="mbtn-fly-down" class="mbtn mbtn-fly" type="button">▼ 내리기</button>
+                </div>
+                <div class="m-sub-row">
+                    <button id="mbtn-lift" class="mbtn mbtn-lift" type="button">
+                        <span class="mbtn-title">부양</span>
+                        <span class="mbtn-sub">1터치</span>
+                    </button>
+                    <button id="mbtn-mass" class="mbtn mbtn-mass" type="button">
+                        <span class="mbtn-title">광역</span>
+                        <span class="mbtn-sub">전부 띄움</span>
+                    </button>
+                </div>
+                <div class="m-main-row">
+                    <button id="mbtn-katana" class="mbtn mbtn-katana" type="button">
+                        <span class="mbtn-title">카타나</span>
+                        <span class="mbtn-sub">연속 검기</span>
+                    </button>
+                    <button id="mbtn-laser" class="mbtn mbtn-laser" type="button">
+                        <span class="mbtn-title">레이저</span>
+                        <span class="mbtn-sub">자동조준</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         TITLE OVERLAY
+         ========================================== -->
+    <div id="title-screen" class="overlay">
+        <div class="panel title-panel">
+            <div class="eyebrow">FIRST-PERSON ARCANE ARENA</div>
+            <h1 class="game-title">콜로세움 <span>마력 아레나</span></h1>
+            <p class="subtitle">
+                고대 콜로세움 한가운데서 끝없이 몰려오는 좀비 웨이브를<br>
+                <strong>쿨타임 없는 무한 마력</strong>으로 격파하세요!
+            </p>
+
+            <div class="controls-showcase">
+                <div class="ctrl-item laser">
+                    <span class="ctrl-badge">좌클릭 (또는 1)</span>
+                    <div>
+                        <strong>자동조준 레이저파</strong>
+                        <p>앞의 좀비를 자동으로 조준해서 레이저파 발사! (쿨타임 없음)</p>
+                    </div>
+                </div>
+                <div class="ctrl-item tele">
+                    <span class="ctrl-badge">우클릭 (또는 2)</span>
+                    <div>
+                        <strong>한 번 클릭으로 들어올리기 → 다시 클릭해 던지기</strong>
+                        <p>꾹 누를 필요 없이 클릭 한 번으로 띄우고, 한 번 더 누르면 강력 투척!</p>
+                    </div>
+                </div>
+                <div class="ctrl-item katana">
+                    <span class="ctrl-badge">E 키 (또는 3)</span>
+                    <div>
+                        <strong>아케인 카타나 4단 콤보 &amp; 초승달 검기</strong>
+                        <p>누르고 있으면 연속 검기 난무! 4타마다 거대한 발도 일섬 검기 발사!</p>
+                    </div>
+                </div>
+                <div class="ctrl-item throw">
+                    <span class="ctrl-badge">Space / Shift</span>
+                    <div>
+                        <strong>초간단 비행 (Space 날기 · Shift 내려오기)</strong>
+                        <p>Space를 누르면 바로 하늘로 날아오르고, 떼면 공중에 그대로 떠 있습니다!</p>
+                    </div>
+                </div>
+            </div>
+
+            <button id="btn-start" class="btn-primary">전투 시작</button>
+            <div class="hint-line">무적 활성화 · WASD/방향키 이동 · Space 날기 · Shift 내려오기 · E 카타나 · F 전부 띄우기</div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         PAUSE OVERLAY
+         ========================================== -->
+    <div id="pause-screen" class="overlay hidden">
+        <div class="panel menu-panel">
+            <h2>일시정지</h2>
+            <div class="setting-row">
+                <label for="sensitivity-slider">마우스 감도: <strong id="sensitivity-val">2.5</strong></label>
+                <input id="sensitivity-slider" type="range" min="1" max="10" step="0.5" value="2.5">
+            </div>
+            <div class="menu-actions">
+                <button id="btn-resume" class="btn-primary">전투 재개</button>
+                <button id="btn-touch-toggle" class="btn-secondary">터치 조작: 자동</button>
+                <button id="btn-mute" class="btn-secondary">사운드: 켜짐 (M)</button>
+                <button id="btn-restart-pause" class="btn-secondary danger">처음부터 다시 시작</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         GAME OVER OVERLAY
+         ========================================== -->
+    <div id="gameover-screen" class="overlay hidden">
+        <div class="panel menu-panel gameover-panel">
+            <div class="eyebrow danger">ARENA FALLEN</div>
+            <h2>전투 종료</h2>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <span>도달 웨이브</span>
+                    <strong id="stat-wave">WAVE 1</strong>
+                </div>
+                <div class="stat-card">
+                    <span>처치한 좀비</span>
+                    <strong id="stat-kills">0마리</strong>
+                </div>
+                <div class="stat-card">
+                    <span>마력 투척/콤보 처치</span>
+                    <strong id="stat-magic-kills">0마리</strong>
+                </div>
+                <div class="stat-card">
+                    <span>최종 점수</span>
+                    <strong id="stat-score">0</strong>
+                </div>
+            </div>
+            <div class="best-line">최고 기록: <strong id="stat-best">WAVE 1</strong></div>
+            <button id="btn-restart-over" class="btn-primary">다시 도전하기</button>
+        </div>
+    </div>
+
+    <!-- Classic scripts: works seamlessly via double-click file:// OR http://localhost -->
+    <script src="lib/three.min.js"></script>
+    <script src="js/audio.js?v=5"></script>
+    <script src="js/colosseum.js?v=5"></script>
+    <script src="js/zombies.js?v=5"></script>
+    <script src="js/magic.js?v=5"></script>
+    <script src="js/game.js?v=5"></script>
+</body>
+</html>
