@@ -17,6 +17,10 @@
     const btnRestartOver = document.getElementById('btn-restart-over');
     const btnVictoryReturn = document.getElementById('btn-victory-return');
     const btnPauseHud = document.getElementById('btn-pause-hud');
+    const btnViewHud = document.getElementById('btn-view-hud');
+    const btnViewPause = document.getElementById('btn-view-pause');
+    const btnTitleFps = document.getElementById('btn-title-fps');
+    const btnTitleTps = document.getElementById('btn-title-tps');
     const btnTouchToggle = document.getElementById('btn-touch-toggle');
     const sensitivitySlider = document.getElementById('sensitivity-slider');
     const sensitivityVal = document.getElementById('sensitivity-val');
@@ -104,8 +108,9 @@
     renderer.domElement.style.outline = 'none';
     canvasContainer.appendChild(renderer.domElement);
 
-    // Build Colosseum World
+    // Build Colosseum World & 3D Ninja Character
     const world = ColosseumWorld.build(scene);
+    const ninjaChar = NinjaCharacter.create(scene);
 
     // ============================================================
     // 2. GAME STATE & PLAYER CONTROLLER
@@ -113,16 +118,23 @@
     let gameState = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
     let hadPointerLock = false;
     let mouseSensitivity = 0.0014; // Gentle, easy-to-control default sensitivity
+    let cameraMode = 'third'; // 'first' | 'third' (default 3rd-person Ninja!)
+    let camThirdBlend = 1.0; // Smooth 0 (1st) <-> 1 (3rd) transition
 
     const PLAYER_EYE_HEIGHT = 1.75;
     const PLAYER_RADIUS = 0.72;
     const PLAYER_MAX_HP = 100;
+    const THIRD_PERSON_DIST = 5.2;
+    const THIRD_PERSON_SHOULDER_X = 0.62;
+    const THIRD_PERSON_SHOULDER_Y = 0.34;
 
     const player = {
         pos: new THREE.Vector3(0, PLAYER_EYE_HEIGHT, 0),
         velY: 0,
         yaw: 0,
         pitch: 0,
+        moveForward: 0,
+        moveRight: 0,
         onGround: true,
         invincible: true,
         isFlying: false,
@@ -132,6 +144,13 @@
         screenShake: 0,
         hurtFlash: 0
     };
+
+    const tmpCamForward = new THREE.Vector3();
+    const tmpCamRight = new THREE.Vector3();
+    const tmpCamPivot = new THREE.Vector3();
+    const tmpCamDesired = new THREE.Vector3();
+    const tmpNinjaFeet = new THREE.Vector3();
+    const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
     const keys = Object.create(null);
     const joyInput = { x: 0, y: 0 };
@@ -422,6 +441,38 @@
             }
         }
     });
+    magicSys.setNinjaBinding(ninjaChar, () => player.pos);
+
+    function applyCameraModeUI() {
+        const isThird = cameraMode === 'third';
+        if (btnViewHud) {
+            btnViewHud.textContent = isThird ? '3인칭' : '1인칭';
+            btnViewHud.classList.toggle('third-active', isThird);
+        }
+        if (btnViewPause) {
+            btnViewPause.textContent = isThird ? '시점: 3인칭 닌자 (V)' : '시점: 1인칭 (V)';
+        }
+        if (btnTitleFps) btnTitleFps.classList.toggle('active', !isThird);
+        if (btnTitleTps) btnTitleTps.classList.toggle('active', isThird);
+    }
+
+    function setCameraMode(mode, announce) {
+        cameraMode = mode === 'first' ? 'first' : 'third';
+        applyCameraModeUI();
+        if (announce && gameState === 'playing') {
+            pushKillFeed(
+                cameraMode === 'third' ? '👁 3인칭 닌자 시점으로 전환 (V)' : '👁 1인칭 시점으로 전환 (V)',
+                'laser'
+            );
+        }
+    }
+
+    function toggleCameraMode() {
+        setCameraMode(cameraMode === 'third' ? 'first' : 'third', true);
+    }
+
+    applyCameraModeUI();
+    magicSys.setThirdPersonMode(cameraMode === 'third');
 
     // ============================================================
     // 4. GAME FLOW (START / PAUSE / RESUME / GAME OVER)
@@ -490,6 +541,9 @@
         player.hp = PLAYER_MAX_HP;
         player.screenShake = 0;
         player.hurtFlash = 0;
+        camThirdBlend = cameraMode === 'third' ? 1.0 : 0.0;
+        magicSys.setThirdPersonMode(cameraMode === 'third');
+        ninjaChar.setVisible(cameraMode === 'third');
         lastMouseX = null;
         lastMouseY = null;
         cursorNormX = 0;
@@ -647,6 +701,28 @@
             else if (gameState === 'paused') resumeGame();
         });
     }
+    if (btnViewHud) {
+        btnViewHud.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleCameraMode();
+            btnViewHud.blur();
+            renderer.domElement.focus();
+        });
+        btnViewHud.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleCameraMode();
+        }, { passive: false });
+    }
+    if (btnViewPause) {
+        btnViewPause.addEventListener('click', () => toggleCameraMode());
+    }
+    if (btnTitleFps) {
+        btnTitleFps.addEventListener('click', () => setCameraMode('first', false));
+    }
+    if (btnTitleTps) {
+        btnTitleTps.addEventListener('click', () => setCameraMode('third', false));
+    }
     if (btnTouchToggle) {
         btnTouchToggle.addEventListener('click', () => {
             mobileControlsEnabled = !mobileControlsEnabled;
@@ -754,6 +830,7 @@
         if (c === 'Digit2' || c === 'KeyR' || k === 'r' || k === 'ㄱ') return 'liftKey';
         if (c === 'KeyE' || c === 'Digit3' || k === 'e' || k === 'ㄷ') return 'katana';
         if (c === 'KeyF' || c === 'Digit4' || k === 'f' || k === 'ㄹ') return 'massLift';
+        if (c === 'KeyV' || c === 'F5' || k === 'v' || k === 'ㅍ') return 'toggleView';
         if (c === 'KeyM' || k === 'm' || k === 'ㅡ') return 'mute';
         if (c === 'KeyP' || k === 'p' || k === 'ㅔ') return 'pause';
         return null;
@@ -763,6 +840,11 @@
         const action = mapActionKey(e);
         if (action === 'mute') {
             toggleMute();
+            return;
+        }
+        if (action === 'toggleView') {
+            if (e.code === 'F5') e.preventDefault();
+            if (!e.repeat) toggleCameraMode();
             return;
         }
         if (action === 'pause' || (e.code === 'Escape' && !hadPointerLock)) {
@@ -1061,6 +1143,9 @@
             moveForward += joyInput.y;
         }
 
+        player.moveForward = moveForward;
+        player.moveRight = moveRight;
+
         const isMoving = Math.abs(moveForward) > 0.05 || Math.abs(moveRight) > 0.05 || (keys['up'] || keys['down']);
 
         if (Math.abs(moveForward) > 0.05 || Math.abs(moveRight) > 0.05) {
@@ -1118,7 +1203,20 @@
             }
         }
 
-        // Apply position + gentle walk/hover bob + trauma screen shake to camera
+        // Smooth 1st-Person <-> 3rd-Person Camera Blend!
+        const targetBlend = cameraMode === 'third' ? 1.0 : 0.0;
+        camThirdBlend += (targetBlend - camThirdBlend) * Math.min(1, dt * 14);
+        if (Math.abs(targetBlend - camThirdBlend) < 0.005) camThirdBlend = targetBlend;
+
+        const showThirdBody = camThirdBlend > 0.14;
+        magicSys.setThirdPersonMode(showThirdBody);
+        ninjaChar.setVisible(showThirdBody);
+
+        // Apply orientation first so we can derive exact forward/right vectors
+        tmpEuler.set(player.pitch, player.yaw, 0, 'YXZ');
+        camera.quaternion.setFromEuler(tmpEuler);
+
+        // Apply gentle walk/hover bob (reduced in 3rd-person since the ninja animates!) + trauma screen shake
         let shakeX = 0, shakeY = 0;
         if (player.screenShake > 0) {
             player.screenShake = Math.max(0, player.screenShake - dt * 1.8);
@@ -1127,13 +1225,77 @@
             shakeY = (Math.random() - 0.5) * s;
         }
 
-        const walkBob = player.isFlying
+        const bobScale = 1 - camThirdBlend * 0.72;
+        const walkBob = (player.isFlying
             ? Math.sin(elapsed * 3.2) * 0.08
-            : (isMoving && player.onGround ? Math.sin(elapsed * 11) * 0.065 : 0);
-        camera.position.set(player.pos.x + shakeX, player.pos.y + walkBob + shakeY, player.pos.z);
+            : (isMoving && player.onGround ? Math.sin(elapsed * 11) * 0.065 : 0)) * bobScale;
 
-        const euler = new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ');
-        camera.quaternion.setFromEuler(euler);
+        if (camThirdBlend <= 0.001) {
+            camera.position.set(player.pos.x + shakeX, player.pos.y + walkBob + shakeY, player.pos.z);
+        } else {
+            tmpCamForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+            tmpCamRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+
+            // Over-the-right-shoulder pivot so the Ninja stands slightly left of the crosshair!
+            tmpCamPivot.set(
+                player.pos.x + tmpCamRight.x * THIRD_PERSON_SHOULDER_X * camThirdBlend,
+                player.pos.y + (THIRD_PERSON_SHOULDER_Y + walkBob) * camThirdBlend,
+                player.pos.z + tmpCamRight.z * THIRD_PERSON_SHOULDER_X * camThirdBlend
+            );
+
+            // Slightly pull back when flying for grand aerial view of the ninja & Colosseum
+            let desiredDist = (player.isFlying ? THIRD_PERSON_DIST + 1.0 : THIRD_PERSON_DIST) * camThirdBlend;
+
+            // Clamp against Colosseum outer arena walls when below rim height so camera never clips outside!
+            if (tmpCamPivot.y < 6.8) {
+                const maxCamR = world.ARENA_RADIUS - 0.9;
+                for (let step = 0; step < 3; step++) {
+                    tmpCamDesired.copy(tmpCamPivot).addScaledVector(tmpCamForward, -desiredDist);
+                    const camR = Math.hypot(tmpCamDesired.x, tmpCamDesired.z);
+                    if (camR > maxCamR) {
+                        desiredDist = Math.max(1.2, desiredDist * (maxCamR / camR) * 0.92);
+                    } else {
+                        break;
+                    }
+                }
+            }
+
+            tmpCamDesired.copy(tmpCamPivot).addScaledVector(tmpCamForward, -desiredDist);
+
+            // Prevent camera from dipping under the Colosseum sand floor when looking up at Godzilla!
+            if (tmpCamDesired.y < 0.45) {
+                tmpCamDesired.y = 0.45;
+            }
+
+            camera.position.set(
+                tmpCamDesired.x + shakeX,
+                tmpCamDesired.y + shakeY,
+                tmpCamDesired.z
+            );
+        }
+
+        camera.updateMatrixWorld(true);
+
+        // Update 3D Ninja character BEFORE magicSys so laser & telekinesis beams snap directly to the ninja's hands!
+        if (showThirdBody) {
+            tmpNinjaFeet.set(player.pos.x, Math.max(0, player.pos.y - PLAYER_EYE_HEIGHT), player.pos.z);
+            const kState = magicSys.getKatanaAnimState();
+            ninjaChar.update(dt, elapsed, {
+                feetPos: tmpNinjaFeet,
+                yaw: player.yaw,
+                pitch: player.pitch,
+                moveForward: player.moveForward,
+                moveRight: player.moveRight,
+                isMoving,
+                isFlying: player.isFlying,
+                firingLaser: magicSys.isFiringLaser(),
+                holdingZombie: !!magicSys.getHeldZombie(),
+                katanaSwingProgress: kState.progress,
+                katanaComboStep: kState.comboStep,
+                katanaColor: kState.color,
+                isTitleShowcase: false
+            });
+        }
 
         return isMoving;
     }
@@ -1271,12 +1433,30 @@
         lastTime = now;
 
         if (gameState === 'title') {
-            // Dramatic cinematic orbit inside the Colosseum for the Title Screen!
+            // Dramatic cinematic orbit around our 3D Ninja standing inside the Colosseum!
             elapsed += dt;
             world.update(dt, elapsed);
-            const orbitA = elapsed * 0.16;
-            camera.position.set(Math.cos(orbitA) * 20, 9.5 + Math.sin(elapsed * 0.4) * 1.2, Math.sin(orbitA) * 20);
-            camera.lookAt(0, 3.2, 0);
+            magicSys.setThirdPersonMode(true);
+            ninjaChar.setVisible(true);
+            tmpNinjaFeet.set(0, 0, 0);
+            ninjaChar.update(dt, elapsed, {
+                feetPos: tmpNinjaFeet,
+                yaw: Math.PI * 0.15,
+                pitch: 0.04,
+                moveForward: 0,
+                moveRight: 0,
+                isMoving: false,
+                isFlying: false,
+                firingLaser: false,
+                holdingZombie: false,
+                katanaSwingProgress: -1,
+                katanaComboStep: 0,
+                katanaColor: 0x45f5ff,
+                isTitleShowcase: true
+            });
+            const orbitA = elapsed * 0.22;
+            camera.position.set(Math.cos(orbitA) * 8.5, 3.3 + Math.sin(elapsed * 0.45) * 0.45, Math.sin(orbitA) * 8.5);
+            camera.lookAt(0, 1.45, 0);
             renderer.render(scene, camera);
             return;
         }
@@ -1314,6 +1494,8 @@
     window.__COLOSSEUM_GAME__ = {
         getState: () => ({
             gameState,
+            cameraMode,
+            ninjaVisible: ninjaChar.root.visible,
             wave: zombieMgr.getWave(),
             zombiesAlive: zombieMgr.zombies.length,
             zombiesRemaining: zombieMgr.getRemainingCount(),
@@ -1325,8 +1507,11 @@
             magicSlamKills,
             firingLaser: magicSys.isFiringLaser(),
             holdingZombie: !!magicSys.getHeldZombie(),
-            playerPos: { x: player.pos.x, y: player.pos.y, z: player.pos.z }
+            playerPos: { x: player.pos.x, y: player.pos.y, z: player.pos.z },
+            cameraPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z }
         }),
+        setCameraMode,
+        toggleCameraMode,
         startNewGame
     };
 

@@ -7,8 +7,8 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#0d0a14">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161026'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23ffd573' stroke-width='4'/%3E%3Cpath d='M32 14 L38 32 L32 50 L26 32 Z' fill='%2345f5ff'/%3E%3C/svg%3E">
-    <title>콜로세움 마력 아레나 — 1인칭 좀비 서바이벌</title>
-    <link rel="stylesheet" href="css/style.css?v=9">
+    <title>콜로세움 마력 아레나 — 닌자 1·3인칭 좀비 서바이벌</title>
+    <link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body>
     <div id="game-container"></div>
@@ -49,9 +49,12 @@
             <div id="boss-attack-alert" class="boss-attack-alert">⚡ 고질라 방사열선 발사!</div>
         </div>
 
-        <!-- Top Right: Kill Feed & Mobile Pause Button -->
+        <!-- Top Right: View Switch, Pause Button & Kill Feed -->
         <div class="hud-top-right">
-            <button id="btn-pause-hud" class="hud-pause-btn" type="button" aria-label="일시정지">⏸</button>
+            <div class="hud-top-actions">
+                <button id="btn-view-hud" class="hud-view-btn third-active" type="button" aria-label="1인칭/3인칭 시점 전환" title="시점 전환 (V)">3인칭</button>
+                <button id="btn-pause-hud" class="hud-pause-btn" type="button" aria-label="일시정지">⏸</button>
+            </div>
             <div id="kill-feed" class="kill-feed"></div>
         </div>
 
@@ -79,7 +82,7 @@
                 <div id="hp-fill" class="hp-fill invincible"></div>
             </div>
             <div id="flight-badge" class="flight-badge">Space 누르면 바로 날기! (떼면 공중 정지)</div>
-            <div class="controls-mini">이동: WASD / 방향키 · 날기: Space · 내려오기: Shift</div>
+            <div class="controls-mini">이동: WASD / 방향키 · 날기: Space · 내려오기: Shift · 시점: V</div>
         </div>
 
         <!-- Bottom Right: Infinite Magic (No Cooldown!) Abilities -->
@@ -159,11 +162,11 @@
          ========================================== -->
     <div id="title-screen" class="overlay">
         <div class="panel title-panel">
-            <div class="eyebrow">FIRST-PERSON ARCANE ARENA</div>
+            <div class="eyebrow">SHINOBI ARCANE ARENA · 1ST / 3RD PERSON</div>
             <h1 class="game-title">콜로세움 <span>마력 아레나</span></h1>
             <p class="subtitle">
-                고대 콜로세움 한가운데서 끝없이 몰려오는 좀비 웨이브를<br>
-                <strong>쿨타임 없는 무한 마력</strong>으로 격파하세요!
+                아케인 <strong>닌자</strong>가 되어 콜로세움에 몰려오는 좀비 웨이브를<br>
+                <strong>쿨타임 없는 무한 마력</strong>과 카타나로 격파하세요!
             </p>
 
             <div class="controls-showcase">
@@ -197,11 +200,16 @@
                 </div>
             </div>
 
+            <div class="view-selector" role="group" aria-label="카메라 시점 선택">
+                <button id="btn-title-tps" class="view-opt-btn active" type="button">3인칭 (닌자)</button>
+                <button id="btn-title-fps" class="view-opt-btn" type="button">1인칭</button>
+            </div>
+
             <div class="title-btn-group">
                 <button id="btn-start" class="btn-primary">전투 시작 (WAVE 1 ~ 20)</button>
                 <button id="btn-start-godzilla" class="btn-godzilla">최종 보스 · 초거대 고질라 바로 도전 (WAVE 20)</button>
             </div>
-            <div class="hint-line">무적 활성화 · 20웨이브 최종 보스 고질라 격파 시 처음 화면 복귀!</div>
+            <div class="hint-line">전투 중 <strong>V 키</strong> 또는 우상단 버튼으로 1인칭 ↔ 3인칭 즉시 전환 · 무적 활성화</div>
         </div>
     </div>
 
@@ -217,6 +225,7 @@
             </div>
             <div class="menu-actions">
                 <button id="btn-resume" class="btn-primary">전투 재개</button>
+                <button id="btn-view-pause" class="btn-secondary">시점: 3인칭 닌자 (V)</button>
                 <button id="btn-touch-toggle" class="btn-secondary">터치 조작: 자동</button>
                 <button id="btn-mute" class="btn-secondary">사운드: 켜짐 (M)</button>
                 <button id="btn-restart-pause" class="btn-secondary danger">처음부터 다시 시작</button>
@@ -290,10 +299,11 @@
 
     <!-- Classic scripts: works seamlessly via double-click file:// OR http://localhost -->
     <script src="lib/three.min.js"></script>
-    <script src="js/audio.js?v=9"></script>
-    <script src="js/colosseum.js?v=9"></script>
-    <script src="js/zombies.js?v=9"></script>
-    <script src="js/magic.js?v=9"></script>
-    <script src="js/game.js?v=9"></script>
+    <script src="js/audio.js?v=10"></script>
+    <script src="js/colosseum.js?v=10"></script>
+    <script src="js/zombies.js?v=10"></script>
+    <script src="js/ninja.js?v=10"></script>
+    <script src="js/magic.js?v=10"></script>
+    <script src="js/game.js?v=10"></script>
 </body>
 </html>

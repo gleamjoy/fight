@@ -276,6 +276,43 @@ html, body {
     gap: 8px;
 }
 
+.hud-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.hud-view-btn {
+    pointer-events: auto;
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(103, 232, 249, 0.55);
+    background: rgba(16, 13, 24, 0.76);
+    color: #9bf6ff;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.1s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.hud-view-btn.third-active {
+    border-color: rgba(244, 63, 94, 0.78);
+    background: rgba(58, 14, 30, 0.8);
+    color: #ffd5df;
+    box-shadow: 0 0 14px rgba(244, 63, 94, 0.35);
+}
+
+.hud-view-btn:active {
+    transform: scale(0.93);
+}
+
 .hud-pause-btn {
     pointer-events: auto;
     width: 42px;
@@ -709,6 +746,42 @@ html, body {
 
 .eyebrow.victory {
     color: #38e8ff;
+}
+
+.view-selector {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 5px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.view-opt-btn {
+    padding: 9px 12px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #c8bca9;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.view-opt-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.view-opt-btn.active {
+    color: #fff8eb;
+    background: linear-gradient(135deg, rgba(216, 35, 73, 0.85), rgba(147, 51, 234, 0.82));
+    border-color: rgba(251, 113, 133, 0.78);
+    box-shadow: 0 4px 16px rgba(216, 35, 73, 0.38);
 }
 
 .title-btn-group {

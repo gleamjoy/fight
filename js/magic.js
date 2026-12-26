@@ -11,22 +11,27 @@ window.MagicSystem = (function () {
         camera.add(handsGroup);
 
         const sleeveMat = new THREE.MeshStandardMaterial({
-            color: 0x221c2e,
-            roughness: 0.72,
-            metalness: 0.25
+            color: 0x161824,
+            roughness: 0.78,
+            metalness: 0.2
         });
         const bracerGoldMat = new THREE.MeshStandardMaterial({
-            color: 0xd9a742,
+            color: 0xe2b14a,
             roughness: 0.3,
             metalness: 0.85
         });
+        const crimsonWrapMat = new THREE.MeshStandardMaterial({
+            color: 0xd82349,
+            roughness: 0.62,
+            metalness: 0.14
+        });
         const gloveMat = new THREE.MeshStandardMaterial({
-            color: 0x322b42,
-            roughness: 0.6,
-            metalness: 0.35
+            color: 0x24283b,
+            roughness: 0.55,
+            metalness: 0.42
         });
 
-        // --- RIGHT HAND: LASER WAVE EMITTER ---
+        // --- RIGHT HAND: NINJA LASER WAVE EMITTER ---
         const rightHandGroup = new THREE.Group();
         rightHandGroup.position.set(0.46, -0.34, -0.68);
         handsGroup.add(rightHandGroup);
@@ -35,6 +40,11 @@ window.MagicSystem = (function () {
         rArm.rotation.x = Math.PI / 2;
         rArm.position.set(0.04, -0.04, 0.24);
         rightHandGroup.add(rArm);
+
+        const rWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.055, 10), crimsonWrapMat);
+        rWrap.rotation.x = Math.PI / 2;
+        rWrap.position.set(0.025, -0.025, 0.12);
+        rightHandGroup.add(rWrap);
 
         const rBracer = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.075, 0.14, 10), bracerGoldMat);
         rBracer.rotation.x = Math.PI / 2;
@@ -132,6 +142,11 @@ window.MagicSystem = (function () {
         lArm.rotation.x = Math.PI / 2;
         lArm.position.set(-0.04, -0.04, 0.24);
         leftHandGroup.add(lArm);
+
+        const lWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.055, 10), crimsonWrapMat);
+        lWrap.rotation.x = Math.PI / 2;
+        lWrap.position.set(-0.025, -0.025, 0.12);
+        leftHandGroup.add(lWrap);
 
         const lBracer = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.075, 0.14, 10), bracerGoldMat);
         lBracer.rotation.x = Math.PI / 2;
@@ -357,6 +372,12 @@ window.MagicSystem = (function () {
         let katanaSwingDur = 0.22;
         let katanaAutoTimer = 0;
         let katanaSwingRoll = 0;
+        let katanaLastColor = 0x45f5ff;
+
+        // Third-Person View & Ninja Character Binding
+        let isThirdPerson = false;
+        let ninjaChar = null;
+        let getPlayerPosFn = null;
 
         let heldZombie = null;
         let holdDistance = 10.5;
@@ -365,21 +386,47 @@ window.MagicSystem = (function () {
 
         const tmpDir = new THREE.Vector3();
         const tmpCamPos = new THREE.Vector3();
+        const tmpPlayerPos = new THREE.Vector3();
         const tmpOrigin = new THREE.Vector3();
         const tmpTarget = new THREE.Vector3();
 
+        function getActorCenter(outVec) {
+            if (getPlayerPosFn) {
+                return outVec.copy(getPlayerPosFn());
+            }
+            return camera.getWorldPosition(outVec);
+        }
+
+        function setNinjaBinding(ninja, playerPosGetter) {
+            ninjaChar = ninja;
+            getPlayerPosFn = playerPosGetter;
+        }
+
+        function setThirdPersonMode(enabled) {
+            isThirdPerson = !!enabled;
+            handsGroup.visible = !isThirdPerson;
+        }
+
         // Find best zombie near crosshair (super generous smart auto-aim cone!)
         function findTargetZombie(maxRange, coneDeg) {
+            camera.getWorldPosition(tmpCamPos);
+            camera.getWorldDirection(tmpDir);
+            getActorCenter(tmpPlayerPos);
+
             raycaster.setFromCamera(screenCenter, camera);
             const hits = raycaster.intersectObjects(zombieMgr.hitBoxes, false);
-            if (hits.length > 0 && hits[0].distance <= maxRange) {
-                const z = hits[0].object.userData.zombie;
-                if (z && z.alive) return z;
+            for (let i = 0; i < hits.length; i++) {
+                if (hits[i].distance > maxRange) break;
+                const z = hits[i].object.userData.zombie;
+                if (!z || !z.alive) continue;
+                if (isThirdPerson) {
+                    const ahead = tmpTarget.copy(hits[i].point).sub(tmpPlayerPos).dot(tmpDir);
+                    if (ahead < -1.2) continue;
+                }
+                return z;
             }
 
             // Generous magnetic auto-aim cone so hitting & lifting monsters feels effortless!
-            camera.getWorldPosition(tmpCamPos);
-            camera.getWorldDirection(tmpDir);
             let bestZ = null;
             let bestScore = Infinity;
             const angleRad = ((coneDeg || 22) * Math.PI) / 180;
@@ -389,6 +436,10 @@ window.MagicSystem = (function () {
                 const z = zombieMgr.zombies[i];
                 if (!z.alive) continue;
                 tmpTarget.set(z.pos.x, z.pos.y + z.height * 0.55, z.pos.z);
+                if (isThirdPerson) {
+                    const ahead = tmpTarget.clone().sub(tmpPlayerPos).dot(tmpDir);
+                    if (ahead < -0.5) continue;
+                }
                 const toZ = tmpTarget.clone().sub(tmpCamPos);
                 const dist = toZ.length();
                 if (dist > maxRange || dist < 0.5) continue;
@@ -435,12 +486,12 @@ window.MagicSystem = (function () {
             let target = findTargetZombie(75, 26);
             if (!target && zombieMgr.zombies.length > 0) {
                 // If none inside cone, grab closest alive zombie within 22m
-                camera.getWorldPosition(tmpCamPos);
+                getActorCenter(tmpPlayerPos);
                 let bestD = 22;
                 for (let i = 0; i < zombieMgr.zombies.length; i++) {
                     const z = zombieMgr.zombies[i];
                     if (!z.alive) continue;
-                    const d = z.pos.distanceTo(tmpCamPos);
+                    const d = z.pos.distanceTo(tmpPlayerPos);
                     if (d < bestD) {
                         bestD = d;
                         target = z;
@@ -468,8 +519,8 @@ window.MagicSystem = (function () {
             heldZombie.wasThrown = false;
             heldZombie.vel.set(0, 0, 0);
 
-            camera.getWorldPosition(tmpCamPos);
-            const dist = tmpCamPos.distanceTo(heldZombie.pos);
+            getActorCenter(tmpPlayerPos);
+            const dist = tmpPlayerPos.distanceTo(heldZombie.pos);
             if (heldZombie.type === 'godzilla') {
                 holdDistance = Math.max(24.0, Math.min(34.0, dist));
             } else {
@@ -543,12 +594,23 @@ window.MagicSystem = (function () {
             katanaSwingRoll = rollAngles[step];
 
             const slashColor = isFinisher ? 0xffd166 : (step % 2 === 0 ? 0x45f5ff : 0xff4d9e);
+            katanaLastColor = slashColor;
             bladeEdgeMat.color.setHex(slashColor);
 
             GameAudio.playKatanaSlash(step);
 
             camera.getWorldPosition(tmpCamPos);
             camera.getWorldDirection(tmpDir);
+            getActorCenter(tmpPlayerPos);
+
+            // Aim point along crosshair ray so 3rd-person blade waves converge accurately on crosshair!
+            const aimPoint = tmpCamPos.clone().addScaledVector(tmpDir, 42);
+            const originBase = isThirdPerson
+                ? tmpPlayerPos.clone().add(new THREE.Vector3(0, -0.25, 0))
+                : tmpCamPos.clone();
+            const launchDir = isThirdPerson
+                ? aimPoint.sub(originBase).normalize()
+                : tmpDir.clone();
 
             // Spawn a gleaming Flying Crescent Blade Wave projectile!
             const waveGroup = new THREE.Group();
@@ -578,9 +640,9 @@ window.MagicSystem = (function () {
             waveGroup.add(outerArc);
             waveGroup.add(innerArc);
 
-            const startPos = tmpCamPos.clone().addScaledVector(tmpDir, 2.2);
+            const startPos = originBase.clone().addScaledVector(launchDir, isThirdPerson ? 1.7 : 2.2);
             waveGroup.position.copy(startPos);
-            waveGroup.lookAt(startPos.clone().add(tmpDir));
+            waveGroup.lookAt(startPos.clone().add(launchDir));
             waveGroup.rotateZ(katanaSwingRoll);
             const waveScale = isFinisher ? 1.85 : 1.15;
             waveGroup.scale.setScalar(waveScale);
@@ -590,7 +652,7 @@ window.MagicSystem = (function () {
                 mesh: waveGroup,
                 mats: [outerArc.material, innerArc.material],
                 pos: startPos,
-                vel: tmpDir.clone().multiplyScalar(isFinisher ? 44 : 36),
+                vel: launchDir.clone().multiplyScalar(isFinisher ? 44 : 36),
                 radius: isFinisher ? 3.8 : 2.6,
                 damage: isFinisher ? 175 : 95,
                 isFinisher,
@@ -600,7 +662,7 @@ window.MagicSystem = (function () {
                 maxAge: isFinisher ? 0.68 : 0.52
             });
 
-            // Instant wide close-range melee cleave right in front of the player!
+            // Instant wide close-range melee cleave right in front of the player/ninja!
             let hitAny = false;
             const cleaveRange = isFinisher ? 8.5 : 6.8;
             const cleaveDmg = isFinisher ? 150 : 88;
@@ -608,18 +670,18 @@ window.MagicSystem = (function () {
                 const z = zombieMgr.zombies[i];
                 if (!z.alive) continue;
                 const zCenter = z.pos.clone().add(new THREE.Vector3(0, z.height * 0.5, 0));
-                const toZ = zCenter.sub(tmpCamPos);
+                const toZ = zCenter.sub(tmpPlayerPos);
                 const dist = toZ.length();
                 // Account for monster radius so colossal Godzilla is reliably hit in close-to-mid range!
                 if (dist <= cleaveRange + z.radius) {
-                    const dot = toZ.clone().divideScalar(dist || 1).dot(tmpDir);
+                    const dot = toZ.clone().divideScalar(dist || 1).dot(launchDir);
                     if (dot > 0.2 || dist < 3.5 + z.radius) {
                         const isAerial = z.isHeld || z.isAirborne;
                         const dmg = isAerial ? cleaveDmg * 1.7 : cleaveDmg;
                         const src = isAerial ? 'aerial_katana' : (isFinisher ? 'katana_finisher' : 'katana');
                         if (!z.isHeld && z.type !== 'godzilla') {
-                            z.vel.x += tmpDir.x * (isFinisher ? 16 : 9);
-                            z.vel.z += tmpDir.z * (isFinisher ? 16 : 9);
+                            z.vel.x += launchDir.x * (isFinisher ? 16 : 9);
+                            z.vel.z += launchDir.z * (isFinisher ? 16 : 9);
                             if (isFinisher) {
                                 z.vel.y = Math.max(z.vel.y, 9.5);
                                 z.isAirborne = true;
@@ -627,7 +689,7 @@ window.MagicSystem = (function () {
                             }
                         }
                         const hitPos = z.type === 'godzilla'
-                            ? tmpCamPos.clone().addScaledVector(tmpDir, Math.max(2, dist - z.radius))
+                            ? tmpPlayerPos.clone().addScaledVector(launchDir, Math.max(2, dist - z.radius))
                             : z.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
                         zombieMgr.damageZombie(z, dmg, src, hitPos);
                         spawnParticles(hitPos, slashColor, z.type === 'godzilla' ? 16 : 10, 9, 0.4);
@@ -658,15 +720,15 @@ window.MagicSystem = (function () {
 
         // F key: Mass Levitation Wave (lifts all nearby zombies — Godzilla deflects it!)
         function castMassLift() {
-            camera.getWorldPosition(tmpCamPos);
-            camera.getWorldDirection(tmpDir);
+            getActorCenter(tmpPlayerPos);
+            if (ninjaChar) ninjaChar.triggerMassLift();
 
             let liftedCount = 0;
             let deflectedGodzilla = false;
             for (let i = 0; i < zombieMgr.zombies.length; i++) {
                 const z = zombieMgr.zombies[i];
                 if (!z.alive || z.isHeld) continue;
-                const dist = z.pos.distanceTo(tmpCamPos);
+                const dist = z.pos.distanceTo(tmpPlayerPos);
                 if (dist <= 22 + z.radius) {
                     if (z.type === 'godzilla') {
                         deflectedGodzilla = true;
@@ -677,8 +739,8 @@ window.MagicSystem = (function () {
                     const liftVel = (14.5 + Math.random() * 4.0) / Math.sqrt(z.mass * 0.75);
                     z.vel.y = Math.max(z.vel.y, liftVel);
                     // Gentle outward push
-                    const pushX = z.pos.x - tmpCamPos.x;
-                    const pushZ = z.pos.z - tmpCamPos.z;
+                    const pushX = z.pos.x - tmpPlayerPos.x;
+                    const pushZ = z.pos.z - tmpPlayerPos.z;
                     const d = Math.hypot(pushX, pushZ) || 1;
                     z.vel.x += (pushX / d) * 4.5;
                     z.vel.z += (pushZ / d) * 4.5;
@@ -702,8 +764,8 @@ window.MagicSystem = (function () {
             } else {
                 GameAudio.playMassLift();
             }
-            const waveCenter = tmpCamPos.clone();
-            waveCenter.y = 0.2;
+            const waveCenter = tmpPlayerPos.clone();
+            waveCenter.y = Math.max(0.2, tmpPlayerPos.y - 1.55);
             spawnShockwave(waveCenter, 0xc86bff, 18, 0.55);
             spawnShockwave(waveCenter, 0xffd166, 12, 0.45);
             if (callbacks && callbacks.onScreenShake) callbacks.onScreenShake(0.22);
@@ -723,6 +785,7 @@ window.MagicSystem = (function () {
             }
 
             raycaster.setFromCamera(screenCenter, camera);
+            getActorCenter(tmpPlayerPos);
             const maxDist = 110;
 
             // Check direct zombie hitboxes first, then Smart Auto-Aim lock!
@@ -731,11 +794,20 @@ window.MagicSystem = (function () {
             let hitZombie = null;
             let hitPoint = raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, maxDist);
 
-            if (zHits.length > 0 && zHits[0].distance < hitDist) {
-                hitDist = zHits[0].distance;
-                hitPoint = zHits[0].point.clone();
-                hitZombie = zHits[0].object.userData.zombie;
-            } else {
+            for (let i = 0; i < zHits.length; i++) {
+                if (zHits[i].distance >= hitDist) break;
+                const cand = zHits[i].object.userData.zombie;
+                if (!cand || !cand.alive) continue;
+                if (isThirdPerson) {
+                    const ahead = tmpTarget.copy(zHits[i].point).sub(tmpPlayerPos).dot(raycaster.ray.direction);
+                    if (ahead < -1.0) continue;
+                }
+                hitDist = zHits[i].distance;
+                hitPoint = zHits[i].point.clone();
+                hitZombie = cand;
+                break;
+            }
+            if (!hitZombie) {
                 // Smart Auto-Aim Assist: automatically locks Laser Wave onto zombie near crosshair!
                 const autoTarget = findTargetZombie(maxDist, 16);
                 if (autoTarget && autoTarget.alive) {
@@ -764,8 +836,12 @@ window.MagicSystem = (function () {
                 hitDist = raycaster.ray.origin.distanceTo(hitPoint);
             }
 
-            // Position Laser Wave from Right Hand Crystal -> Hit Point
-            laserCore.getWorldPosition(tmpOrigin);
+            // Position Laser Wave from Right Hand Crystal (Ninja's palm in 3rd-person!) -> Hit Point
+            if (isThirdPerson && ninjaChar) {
+                ninjaChar.getRightHandOrigin(tmpOrigin);
+            } else {
+                laserCore.getWorldPosition(tmpOrigin);
+            }
             const beamLen = Math.max(0.5, tmpOrigin.distanceTo(hitPoint));
 
             laserGroup.visible = true;
@@ -882,10 +958,12 @@ window.MagicSystem = (function () {
 
             camera.getWorldPosition(tmpCamPos);
             camera.getWorldDirection(tmpDir);
+            getActorCenter(tmpPlayerPos);
 
             // Compute floating target position along player's aim!
-            // Looking straight ahead floats the monster cleanly above ground; looking up lifts it sky-high!
-            tmpTarget.copy(tmpCamPos).addScaledVector(tmpDir, holdDistance);
+            // In 3rd person, anchor holdDistance from the Ninja's body so held monsters float clearly ahead of the ninja!
+            const holdAnchor = isThirdPerson ? tmpPlayerPos : tmpCamPos;
+            tmpTarget.copy(holdAnchor).addScaledVector(tmpDir, holdDistance);
             const minHoverY = heldZombie.type === 'godzilla' ? 6.0 : 2.6;
             const maxHoverY = 54.0;
             tmpTarget.y = Math.max(minHoverY, Math.min(maxHoverY, tmpTarget.y));
@@ -909,8 +987,12 @@ window.MagicSystem = (function () {
                 heldVelocity.lerp(instVel, 0.35);
             }
 
-            // Render glowing purple tether beam from Left Hand Orb -> Lifted Zombie!
-            teleCore.getWorldPosition(tmpOrigin);
+            // Render glowing purple tether beam from Left Hand Orb (Ninja's palm in 3rd-person!) -> Lifted Zombie!
+            if (isThirdPerson && ninjaChar) {
+                ninjaChar.getLeftHandOrigin(tmpOrigin);
+            } else {
+                teleCore.getWorldPosition(tmpOrigin);
+            }
             const zCenter = heldZombie.pos.clone().add(new THREE.Vector3(0, heldZombie.height * 0.5, 0));
             const dist = Math.max(0.5, tmpOrigin.distanceTo(zCenter));
 
@@ -1105,6 +1187,13 @@ window.MagicSystem = (function () {
             findTargetZombie,
             spawnParticles,
             spawnShockwave,
+            setNinjaBinding,
+            setThirdPersonMode,
+            getKatanaAnimState: () => ({
+                progress: katanaSwingTimer > 0 ? (1 - katanaSwingTimer / katanaSwingDur) : -1,
+                comboStep: katanaComboStep,
+                color: katanaSwingTimer > 0 ? katanaLastColor : 0x45f5ff
+            }),
             update,
             reset,
             isFiringLaser: () => firingLaser,
