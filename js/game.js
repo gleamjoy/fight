@@ -7,12 +7,15 @@
     const titleScreen = document.getElementById('title-screen');
     const pauseScreen = document.getElementById('pause-screen');
     const gameoverScreen = document.getElementById('gameover-screen');
+    const victoryScreen = document.getElementById('victory-screen');
     const hud = document.getElementById('hud');
 
     const btnStart = document.getElementById('btn-start');
+    const btnStartGodzilla = document.getElementById('btn-start-godzilla');
     const btnResume = document.getElementById('btn-resume');
     const btnRestartPause = document.getElementById('btn-restart-pause');
     const btnRestartOver = document.getElementById('btn-restart-over');
+    const btnVictoryReturn = document.getElementById('btn-victory-return');
     const btnPauseHud = document.getElementById('btn-pause-hud');
     const btnTouchToggle = document.getElementById('btn-touch-toggle');
     const sensitivitySlider = document.getElementById('sensitivity-slider');
@@ -59,6 +62,11 @@
     const elStatMagicKills = document.getElementById('stat-magic-kills');
     const elStatScore = document.getElementById('stat-score');
     const elStatBest = document.getElementById('stat-best');
+
+    const elVicKills = document.getElementById('vic-kills');
+    const elVicMagicKills = document.getElementById('vic-magic-kills');
+    const elVicScore = document.getElementById('vic-score');
+    const elVicCountdown = document.getElementById('vic-countdown');
 
     // ============================================================
     // 1. THREE.JS SCENE & RENDERER SETUP
@@ -142,6 +150,7 @@
     let bannerTimer = 0;
     let hitMarkerTimer = 0;
     let massLiftFlashTimer = 0;
+    let victoryReturnTimer = 0;
 
     try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -191,16 +200,27 @@
 
     const zombieMgr = ZombieSystem.createManager(scene, world, {
         onWaveStart(waveNum, count) {
-            elWaveNum.textContent = waveNum;
+            elWaveNum.textContent = `${waveNum} / ${zombieMgr.MAX_WAVE}`;
             saveBestRecord(waveNum);
-            const isBossWave = waveNum % 5 === 0;
-            showWaveBanner(
-                isBossWave ? `WAVE ${waveNum} — 보스 출현!` : `WAVE ${waveNum}`,
-                isBossWave
-                    ? `콜로세움 군주와 좀비 군단 ${count}마리가 몰려옵니다!`
-                    : `콜로세움 성문이 열렸습니다! 좀비 ${count}마리 출현`,
-                2.8
-            );
+            const isGodzillaWave = waveNum >= zombieMgr.MAX_WAVE;
+            const isBossWave = !isGodzillaWave && (waveNum % 5 === 0);
+
+            if (isGodzillaWave) {
+                player.screenShake = Math.max(player.screenShake, 0.85);
+                showWaveBanner(
+                    `FINAL WAVE ${waveNum} — 최종 보스: 고질라!`,
+                    `초거대 괴수 고질라가 콜로세움에 강림했습니다!`,
+                    4.2
+                );
+            } else {
+                showWaveBanner(
+                    isBossWave ? `WAVE ${waveNum} / 20 — 보스 출현!` : `WAVE ${waveNum} / 20`,
+                    isBossWave
+                        ? `콜로세움 군주와 좀비 군단 ${count}마리가 몰려옵니다!`
+                        : `콜로세움 성문이 열렸습니다! 좀비 ${count}마리 출현`,
+                    2.6
+                );
+            }
         },
         onWaveClear(waveNum) {
             // Heal player slightly between waves as reward
@@ -208,13 +228,17 @@
             player.hp = Math.min(PLAYER_MAX_HP, player.hp + healAmt);
             updateHpHud();
             showWaveBanner(
-                `WAVE ${waveNum} 클리어!`,
-                `체력 +${healAmt} 회복 — 잠시 후 다음 웨이브가 시작됩니다`,
-                2.6
+                `WAVE ${waveNum} / 20 클리어!`,
+                `잠시 후 WAVE ${waveNum + 1}이(가) 시작됩니다`,
+                2.2
             );
         },
-        onBossSpawn() {
-            player.screenShake = Math.max(player.screenShake, 0.45);
+        onAllWavesClear(waveNum) {
+            saveBestRecord(waveNum);
+            triggerVictory();
+        },
+        onBossSpawn(bossObj) {
+            player.screenShake = Math.max(player.screenShake, bossObj && bossObj.type === 'godzilla' ? 0.9 : 0.45);
         },
         onZombieKilled(z, sourceType, deathPos) {
             totalKills++;
@@ -271,12 +295,16 @@
             pushKillFeed(`${feedLabel} (+${gained})`, feedClass);
 
             if (magicSys) {
-                const pColor = sourceType === 'laser' ? 0x45f5ff : 0xd07aff;
-                magicSys.spawnParticles(deathPos, pColor, 18, 8.5, 0.65);
-                magicSys.spawnShockwave(deathPos, pColor, z.type === 'boss' ? 8 : 3.2, 0.4);
+                const isKaiju = z.type === 'godzilla';
+                const pColor = isKaiju ? 0x38e8ff : (sourceType === 'laser' ? 0x45f5ff : 0xd07aff);
+                magicSys.spawnParticles(deathPos, pColor, isKaiju ? 65 : 18, isKaiju ? 16 : 8.5, isKaiju ? 1.2 : 0.65);
+                magicSys.spawnShockwave(deathPos, pColor, isKaiju ? 26 : (z.type === 'boss' ? 8 : 3.2), isKaiju ? 0.95 : 0.4);
+                if (isKaiju) {
+                    magicSys.spawnShockwave(deathPos, 0xffd166, 20, 0.85);
+                }
             }
-            if (z.type === 'boss') {
-                player.screenShake = Math.max(player.screenShake, 0.55);
+            if (z.type === 'boss' || z.type === 'godzilla') {
+                player.screenShake = Math.max(player.screenShake, z.type === 'godzilla' ? 1.0 : 0.55);
             }
         },
         onSlamImpact(pos, intensity, wasThrown) {
@@ -371,16 +399,17 @@
         } catch (e) {}
     }
 
-    function startNewGame() {
+    function startNewGame(startWaveNum) {
+        const initialWave = typeof startWaveNum === 'number' && startWaveNum >= 1 ? startWaveNum : 1;
         GameAudio.ensureContext();
         zombieMgr.reset();
         magicSys.reset();
 
-        // Spawn player in center of the Colosseum!
-        player.pos.set(0, PLAYER_EYE_HEIGHT, 0);
+        // Spawn player in center of the Colosseum (facing North toward Godzilla on Wave 20!)
+        player.pos.set(0, PLAYER_EYE_HEIGHT, initialWave === 20 ? 16 : 0);
         player.velY = 0;
         player.yaw = 0;
-        player.pitch = 0;
+        player.pitch = initialWave === 20 ? 0.14 : 0;
         player.onGround = true;
         player.invincible = true;
         player.isFlying = false;
@@ -394,12 +423,18 @@
         cursorNormX = 0;
 
         for (const k in keys) keys[k] = false;
+        joyInput.x = 0;
+        joyInput.y = 0;
+        joyTouchId = null;
+        lookTouchId = null;
+        if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
 
         score = 0;
         totalKills = 0;
         magicSlamKills = 0;
         comboCount = 0;
         comboTimer = 0;
+        victoryReturnTimer = 0;
         hadPointerLock = false;
 
         elScore.textContent = '0';
@@ -411,13 +446,62 @@
         titleScreen.classList.add('hidden');
         pauseScreen.classList.add('hidden');
         gameoverScreen.classList.add('hidden');
+        if (victoryScreen) victoryScreen.classList.add('hidden');
         hud.classList.remove('hidden');
 
         btnStart.blur();
+        if (btnStartGodzilla) btnStartGodzilla.blur();
         renderer.domElement.focus();
         tryMobileFullscreen();
         requestLock();
-        zombieMgr.startWave(1);
+        zombieMgr.startWave(initialWave);
+    }
+
+    function returnToTitle() {
+        gameState = 'title';
+        victoryReturnTimer = 0;
+        magicSys.stopLaser();
+        magicSys.setKatanaHolding(false);
+        magicSys.releaseZombie(false);
+        zombieMgr.reset();
+        for (const k in keys) keys[k] = false;
+        joyInput.x = 0;
+        joyInput.y = 0;
+        joyTouchId = null;
+        lookTouchId = null;
+        if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
+        if (document.pointerLockElement) {
+            document.exitPointerLock();
+        }
+
+        hud.classList.add('hidden');
+        pauseScreen.classList.add('hidden');
+        gameoverScreen.classList.add('hidden');
+        if (victoryScreen) victoryScreen.classList.add('hidden');
+        titleScreen.classList.remove('hidden');
+    }
+
+    function triggerVictory() {
+        gameState = 'victory';
+        victoryReturnTimer = 5.5;
+        magicSys.stopLaser();
+        magicSys.setKatanaHolding(false);
+        magicSys.releaseZombie(false);
+        for (const k in keys) keys[k] = false;
+        joyInput.x = 0;
+        joyInput.y = 0;
+        joyTouchId = null;
+        lookTouchId = null;
+        if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
+        if (document.pointerLockElement) {
+            document.exitPointerLock();
+        }
+
+        if (elVicKills) elVicKills.textContent = `${totalKills}마리`;
+        if (elVicMagicKills) elVicMagicKills.textContent = `${magicSlamKills}마리`;
+        if (elVicScore) elVicScore.textContent = score.toLocaleString();
+        if (elVicCountdown) elVicCountdown.textContent = '5';
+        if (victoryScreen) victoryScreen.classList.remove('hidden');
     }
 
     function pauseGame() {
@@ -474,10 +558,16 @@
     // ============================================================
     // 5. INPUT LISTENERS
     // ============================================================
-    btnStart.addEventListener('click', startNewGame);
+    btnStart.addEventListener('click', () => startNewGame(1));
+    if (btnStartGodzilla) {
+        btnStartGodzilla.addEventListener('click', () => startNewGame(20));
+    }
     btnResume.addEventListener('click', resumeGame);
-    btnRestartPause.addEventListener('click', startNewGame);
-    btnRestartOver.addEventListener('click', startNewGame);
+    btnRestartPause.addEventListener('click', () => startNewGame(1));
+    btnRestartOver.addEventListener('click', () => startNewGame(1));
+    if (btnVictoryReturn) {
+        btnVictoryReturn.addEventListener('click', returnToTitle);
+    }
     if (btnPauseHud) {
         btnPauseHud.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -984,11 +1074,12 @@
         const boss = zombieMgr.getActiveBoss();
         if (boss && boss.alive) {
             elBossBarWrap.classList.add('show');
+            elBossBarWrap.classList.toggle('godzilla', boss.type === 'godzilla');
             const pct = Math.max(0, (boss.hp / boss.maxHp) * 100);
             elBossBarFill.style.width = `${pct}%`;
-            elBossBarText.textContent = `${boss.name} (${Math.ceil(boss.hp)} / ${boss.maxHp})`;
+            elBossBarText.textContent = `${boss.name} (${Math.ceil(boss.hp).toLocaleString()} / ${boss.maxHp.toLocaleString()})`;
         } else {
-            elBossBarWrap.classList.remove('show');
+            elBossBarWrap.classList.remove('show', 'godzilla');
         }
 
         // Combo decay
@@ -1100,6 +1191,19 @@
             zombieMgr.update(dt, elapsed, player.pos);
             magicSys.update(dt, elapsed, isMoving);
             updateHud(dt);
+        } else if (gameState === 'victory') {
+            elapsed += dt;
+            world.update(dt, elapsed);
+            magicSys.update(dt, elapsed, false);
+            if (victoryReturnTimer > 0) {
+                victoryReturnTimer -= dt;
+                if (elVicCountdown) {
+                    elVicCountdown.textContent = String(Math.max(1, Math.ceil(victoryReturnTimer)));
+                }
+                if (victoryReturnTimer <= 0) {
+                    returnToTitle();
+                }
+            }
         } else if (gameState === 'gameover') {
             elapsed += dt;
             world.update(dt, elapsed);

@@ -1,6 +1,7 @@
 // 3D Articulated Zombies, Airborne/Slam Physics & Colosseum Wave Manager
 window.ZombieSystem = (function () {
     const GRAVITY = 24;
+    const MAX_WAVE = 20;
 
     const ARCHETYPES = {
         walker: {
@@ -66,6 +67,22 @@ window.ZombieSystem = (function () {
             shirtColor: 0x4f1119,
             pantsColor: 0x1a151e,
             eyeColor: 0xff3df0
+        },
+        godzilla: {
+            name: '최종 보스 · 고질라',
+            hp: 4500,
+            speed: 4.2,
+            damage: 45,
+            attackCooldown: 1.8,
+            scale: 1.0, // Built natively at COLOSSAL 22m kaiju scale!
+            radius: 5.2,
+            height: 22.0,
+            mass: 4.2,
+            score: 10000,
+            skinColor: 0x222c29,
+            shirtColor: 0x1a2220,
+            pantsColor: 0x141a18,
+            eyeColor: 0xffaa22
         }
     };
 
@@ -102,7 +119,320 @@ window.ZombieSystem = (function () {
         tex.needsUpdate = true;
     }
 
+    // COLOSSAL 22-METER 3D GODZILLA KAIJU MODEL!
+    function createGodzillaMesh() {
+        const root = new THREE.Group();
+
+        const scaleMat = new THREE.MeshStandardMaterial({
+            color: 0x25302c,
+            roughness: 0.78,
+            metalness: 0.16
+        });
+        const bellyMat = new THREE.MeshStandardMaterial({
+            color: 0x3b4840,
+            roughness: 0.85,
+            metalness: 0.08
+        });
+        const clawMat = new THREE.MeshStandardMaterial({
+            color: 0xd9d2be,
+            roughness: 0.5,
+            metalness: 0.15
+        });
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffb703 });
+        const finMat = new THREE.MeshStandardMaterial({
+            color: 0x1e6091,
+            emissive: 0x18aaff,
+            emissiveIntensity: 0.85,
+            roughness: 0.3,
+            metalness: 0.35
+        });
+        const dorsalFins = [];
+
+        // Massive Upright Kaiju Body (Lower Pelvis + Ribcage + Chest Plates)
+        const lowerBody = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.3, 6.2, 12), scaleMat);
+        lowerBody.position.set(0, 7.6, -0.4);
+        lowerBody.castShadow = true;
+        root.add(lowerBody);
+
+        const upperBody = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.6, 6.8, 12), scaleMat);
+        upperBody.position.set(0, 12.6, 0.3);
+        upperBody.rotation.x = 0.22;
+        upperBody.castShadow = true;
+        root.add(upperBody);
+
+        // Armored Belly Ridges
+        for (let b = 0; b < 5; b++) {
+            const plate = new THREE.Mesh(new THREE.BoxGeometry(3.6 - b * 0.22, 1.35, 1.4), bellyMat);
+            plate.position.set(0, 6.8 + b * 1.9, 2.7 + b * 0.15);
+            root.add(plate);
+        }
+
+        // Thick Muscular Neck
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.45, 4.2, 10), scaleMat);
+        neck.position.set(0, 16.6, 1.45);
+        neck.rotation.x = 0.26;
+        neck.castShadow = true;
+        root.add(neck);
+
+        // Iconic Reptilian Kaiju Head (Snout + Brow + Jaw + White Fangs + Glowing Eyes)
+        const headGroup = new THREE.Group();
+        headGroup.position.set(0, 18.8, 2.3);
+        root.add(headGroup);
+
+        const skull = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.4, 3.6), scaleMat);
+        skull.position.set(0, 0.7, 0.5);
+        skull.castShadow = true;
+        headGroup.add(skull);
+
+        const snout = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.45, 3.4), scaleMat);
+        snout.position.set(0, 0.45, 2.8);
+        snout.castShadow = true;
+        headGroup.add(snout);
+
+        // Fierce Brow Ridges
+        [-1.1, 1.1].forEach((bx) => {
+            const brow = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 1.6), scaleMat);
+            brow.position.set(bx, 1.55, 1.5);
+            brow.rotation.z = bx > 0 ? 0.25 : -0.25;
+            headGroup.add(brow);
+        });
+
+        // Glowing Kaiju Eyes
+        [-1.22, 1.22].forEach((ex) => {
+            const eye = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.55), eyeMat);
+            eye.position.set(ex, 1.05, 1.85);
+            headGroup.add(eye);
+        });
+
+        // Articulated Lower Jaw with Fangs
+        const jawPivot = new THREE.Group();
+        jawPivot.position.set(0, -0.2, 0.8);
+        headGroup.add(jawPivot);
+
+        const lowerJaw = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.85, 3.3), bellyMat);
+        lowerJaw.position.set(0, -0.35, 1.75);
+        jawPivot.add(lowerJaw);
+
+        // Sharp Teeth / Fangs
+        for (let t = -3; t <= 3; t++) {
+            const topTooth = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 4), clawMat);
+            topTooth.position.set(t * 0.3, -0.32, 3.8 - Math.abs(t) * 0.32);
+            topTooth.rotation.x = Math.PI;
+            headGroup.add(topTooth);
+
+            const botTooth = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.48, 4), clawMat);
+            botTooth.position.set(t * 0.28, 0.15, 3.0 - Math.abs(t) * 0.3);
+            jawPivot.add(botTooth);
+        }
+
+        // Atomic Breath Mouth Core + Beam Mesh (blazing electric blue!)
+        const mouthCore = new THREE.Mesh(
+            new THREE.SphereGeometry(0.95, 12, 10),
+            new THREE.MeshBasicMaterial({
+                color: 0x55f6ff,
+                transparent: true,
+                opacity: 0.95,
+                blending: THREE.AdditiveBlending
+            })
+        );
+        mouthCore.position.set(0, -0.15, 3.6);
+        mouthCore.visible = false;
+        headGroup.add(mouthCore);
+
+        const breathGeo = new THREE.CylinderGeometry(0.85, 2.2, 1, 12, 1, true);
+        breathGeo.rotateX(Math.PI / 2);
+        breathGeo.translate(0, 0, 0.5);
+        const breathBeam = new THREE.Mesh(
+            breathGeo,
+            new THREE.MeshBasicMaterial({
+                color: 0x38e8ff,
+                transparent: true,
+                opacity: 0.82,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            })
+        );
+        breathBeam.visible = false;
+        root.add(breathBeam);
+
+        // Iconic Jagged Glowing Dorsal Fins running down Neck & Back!
+        const backFinConfigs = [
+            { y: 17.5, z: -0.6, s: 1.0 },
+            { y: 15.6, z: -1.8, s: 1.55 },
+            { y: 13.4, z: -2.9, s: 2.1 },
+            { y: 11.0, z: -3.5, s: 2.35 },
+            { y: 8.6,  z: -3.9, s: 1.95 },
+            { y: 6.4,  z: -4.4, s: 1.45 }
+        ];
+        backFinConfigs.forEach((f) => {
+            const centerFin = new THREE.Mesh(new THREE.ConeGeometry(0.85 * f.s, 2.5 * f.s, 4), finMat);
+            centerFin.position.set(0, f.y, f.z);
+            centerFin.rotation.x = -Math.PI * 0.42;
+            root.add(centerFin);
+            dorsalFins.push(centerFin);
+
+            [-1.05, 1.05].forEach((sideX) => {
+                const sideFin = new THREE.Mesh(new THREE.ConeGeometry(0.5 * f.s, 1.65 * f.s, 4), finMat);
+                sideFin.position.set(sideX, f.y - 0.25, f.z + 0.3);
+                sideFin.rotation.x = -Math.PI * 0.42;
+                sideFin.rotation.z = sideX > 0 ? -0.35 : 0.35;
+                root.add(sideFin);
+                dorsalFins.push(sideFin);
+            });
+        });
+
+        // Colossal Sweeping Armored Tail (4 articulated segments + dorsal spikes!)
+        const tailPivot = new THREE.Group();
+        tailPivot.position.set(0, 5.2, -3.5);
+        root.add(tailPivot);
+
+        const tailSegments = [
+            { len: 5.5, r1: 2.3, r2: 1.7, y: -0.6, z: -2.6, finS: 1.25 },
+            { len: 5.5, r1: 1.7, r2: 1.2, y: -1.5, z: -7.6, finS: 1.0 },
+            { len: 5.2, r1: 1.2, r2: 0.7, y: -2.0, z: -12.4, finS: 0.78 },
+            { len: 4.5, r1: 0.7, r2: 0.25, y: -2.1, z: -16.8, finS: 0.52 }
+        ];
+        tailSegments.forEach((seg) => {
+            const mesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(seg.r2, seg.r1, seg.len, 10),
+                scaleMat
+            );
+            mesh.rotation.x = Math.PI * 0.45;
+            mesh.position.set(0, seg.y, seg.z);
+            mesh.castShadow = true;
+            tailPivot.add(mesh);
+
+            const tFin = new THREE.Mesh(new THREE.ConeGeometry(0.45 * seg.finS, 1.6 * seg.finS, 4), finMat);
+            tFin.position.set(0, seg.y + seg.r1 * 0.9, seg.z);
+            tFin.rotation.x = -0.3;
+            tailPivot.add(tFin);
+            dorsalFins.push(tFin);
+        });
+
+        // Muscular Clawed Arms
+        const leftArmPivot = new THREE.Group();
+        leftArmPivot.position.set(-3.2, 13.8, 1.2);
+        const lArm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 4.6, 1.6), scaleMat);
+        lArm.position.set(-0.3, -1.9, 1.1);
+        lArm.rotation.x = -0.65;
+        lArm.castShadow = true;
+        leftArmPivot.add(lArm);
+        for (let c = -1; c <= 1; c++) {
+            const claw = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.95, 4), clawMat);
+            claw.position.set(-0.3 + c * 0.42, -3.5, 2.7);
+            claw.rotation.x = Math.PI * 0.65;
+            leftArmPivot.add(claw);
+        }
+        root.add(leftArmPivot);
+
+        const rightArmPivot = new THREE.Group();
+        rightArmPivot.position.set(3.2, 13.8, 1.2);
+        const rArm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 4.6, 1.6), scaleMat);
+        rArm.position.set(0.3, -1.9, 1.1);
+        rArm.rotation.x = -0.65;
+        rArm.castShadow = true;
+        rightArmPivot.add(rArm);
+        for (let c = -1; c <= 1; c++) {
+            const claw = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.95, 4), clawMat);
+            claw.position.set(0.3 + c * 0.42, -3.5, 2.7);
+            claw.rotation.x = Math.PI * 0.65;
+            rightArmPivot.add(claw);
+        }
+        root.add(rightArmPivot);
+
+        // Colossal Stomping Legs + Foot Claws
+        const leftLegPivot = new THREE.Group();
+        leftLegPivot.position.set(-2.5, 6.2, 0.1);
+        const lThigh = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.55, 6.2, 10), scaleMat);
+        lThigh.position.set(0, -3.1, 0);
+        lThigh.castShadow = true;
+        leftLegPivot.add(lThigh);
+        const lFoot = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.2, 4.0), scaleMat);
+        lFoot.position.set(0, -5.6, 0.9);
+        leftLegPivot.add(lFoot);
+        for (let c = -1; c <= 1; c++) {
+            const claw = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.25, 4), clawMat);
+            claw.position.set(c * 0.85, -5.75, 3.1);
+            claw.rotation.x = Math.PI * 0.5;
+            leftLegPivot.add(claw);
+        }
+        root.add(leftLegPivot);
+
+        const rightLegPivot = new THREE.Group();
+        rightLegPivot.position.set(2.5, 6.2, 0.1);
+        const rThigh = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.55, 6.2, 10), scaleMat);
+        rThigh.position.set(0, -3.1, 0);
+        rThigh.castShadow = true;
+        rightLegPivot.add(rThigh);
+        const rFoot = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.2, 4.0), scaleMat);
+        rFoot.position.set(0, -5.6, 0.9);
+        rightLegPivot.add(rFoot);
+        for (let c = -1; c <= 1; c++) {
+            const claw = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.25, 4), clawMat);
+            claw.position.set(c * 0.85, -5.75, 3.1);
+            claw.rotation.x = Math.PI * 0.5;
+            rightLegPivot.add(claw);
+        }
+        root.add(rightLegPivot);
+
+        // Giant Telekinesis Aura Rings (scaled for Godzilla!)
+        const auraGroup = new THREE.Group();
+        auraGroup.visible = false;
+        const ring1 = new THREE.Mesh(
+            new THREE.TorusGeometry(6.8, 0.35, 8, 32),
+            new THREE.MeshBasicMaterial({ color: 0xc066ff, transparent: true, opacity: 0.88, side: THREE.DoubleSide })
+        );
+        ring1.rotation.x = Math.PI / 2;
+        ring1.position.y = 10.5;
+        auraGroup.add(ring1);
+
+        const ring2 = new THREE.Mesh(
+            new THREE.TorusGeometry(5.6, 0.28, 8, 28),
+            new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.8, side: THREE.DoubleSide })
+        );
+        ring2.position.y = 11.0;
+        auraGroup.add(ring2);
+        root.add(auraGroup);
+
+        // Oversized Hitbox so lasers, katana waves, & telekinesis reliably hit Godzilla!
+        const hitBox = new THREE.Mesh(
+            new THREE.CylinderGeometry(5.0, 5.4, 21.5, 10),
+            new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hitBox.position.y = 10.75;
+        root.add(hitBox);
+
+        const hpBar = createHpSprite();
+        hpBar.sprite.scale.set(9.5, 1.1, 1);
+        hpBar.sprite.position.set(0, 23.2, 0);
+        root.add(hpBar.sprite);
+
+        return {
+            root,
+            hitBox,
+            headGroup,
+            jawPivot,
+            tailPivot,
+            mouthCore,
+            breathBeam,
+            finMat,
+            dorsalFins,
+            leftArmPivot,
+            rightArmPivot,
+            leftLegPivot,
+            rightLegPivot,
+            auraGroup,
+            ring1,
+            ring2,
+            hpBar,
+            flashMaterials: [scaleMat, bellyMat]
+        };
+    }
+
     function createZombieMesh(typeKey) {
+        if (typeKey === 'godzilla') {
+            return createGodzillaMesh();
+        }
         const cfg = ARCHETYPES[typeKey];
         const root = new THREE.Group();
 
@@ -289,12 +619,23 @@ window.ZombieSystem = (function () {
 
         function buildWaveQueue(waveNum) {
             const queue = [];
-            const totalCount = 6 + waveNum * 3;
+
+            // FINAL WAVE 20: COLOSSAL GODZILLA + escort zombies!
+            if (waveNum >= MAX_WAVE) {
+                queue.push('godzilla');
+                for (let i = 0; i < 6; i++) {
+                    queue.push(i % 2 === 0 ? 'runner' : 'walker');
+                }
+                return queue;
+            }
+
+            // Fast-paced, fun scaling for Waves 1..19
+            const totalCount = Math.min(26, Math.round(5 + waveNum * 1.15));
             for (let i = 0; i < totalCount; i++) {
                 const r = Math.random();
-                if (waveNum >= 3 && r < Math.min(0.24, 0.08 + waveNum * 0.025)) {
+                if (waveNum >= 4 && r < Math.min(0.24, 0.08 + waveNum * 0.014)) {
                     queue.push('brute');
-                } else if (waveNum >= 2 && r < Math.min(0.56, 0.25 + waveNum * 0.04)) {
+                } else if (waveNum >= 2 && r < Math.min(0.52, 0.24 + waveNum * 0.02)) {
                     queue.push('runner');
                 } else {
                     queue.push('walker');
@@ -307,14 +648,18 @@ window.ZombieSystem = (function () {
         }
 
         function startWave(waveNum) {
-            wave = waveNum;
+            wave = Math.min(MAX_WAVE, waveNum);
             toSpawnQueue = buildWaveQueue(wave);
-            spawnTimer = 0.4;
+            spawnTimer = 0.25;
             waveActive = true;
             betweenWaveTimer = 0;
             activeBoss = null;
 
-            GameAudio.playWaveHorn();
+            if (wave === MAX_WAVE) {
+                GameAudio.playGodzillaRoar();
+            } else {
+                GameAudio.playWaveHorn();
+            }
             if (callbacks && callbacks.onWaveStart) {
                 callbacks.onWaveStart(wave, toSpawnQueue.length);
             }
@@ -328,8 +673,12 @@ window.ZombieSystem = (function () {
             const jitterZ = (Math.random() - 0.5) * 3.0;
 
             const parts = createZombieMesh(typeKey);
-            const scaleBonus = 1 + (wave - 1) * 0.07; // Gentle wave scaling
+            const scaleBonus = typeKey === 'godzilla' ? 1 : (1 + (wave - 1) * 0.05);
             const maxHp = Math.round(cfg.hp * scaleBonus);
+
+            // Spawn Godzilla dramatically near the far North edge of the arena so he towers in full view!
+            const spawnX = typeKey === 'godzilla' ? 0 : (gate.x + jitterX);
+            const spawnZ = typeKey === 'godzilla' ? -26 : (gate.z + jitterZ);
 
             const z = {
                 id: nextId++,
@@ -337,10 +686,12 @@ window.ZombieSystem = (function () {
                 name: cfg.name,
                 maxHp,
                 hp: maxHp,
-                speed: cfg.speed * (1 + Math.min(0.35, (wave - 1) * 0.025)),
+                speed: cfg.speed * (typeKey === 'godzilla' ? 1 : (1 + Math.min(0.35, (wave - 1) * 0.02))),
                 damage: cfg.damage,
                 attackCooldown: cfg.attackCooldown,
                 attackTimer: 0,
+                breathTimer: 4.5,
+                breathActiveTimer: 0,
                 radius: cfg.radius,
                 height: cfg.height,
                 mass: cfg.mass,
@@ -348,7 +699,7 @@ window.ZombieSystem = (function () {
                 alive: true,
 
                 // Physics & magic state
-                pos: new THREE.Vector3(gate.x + jitterX, 0, gate.z + jitterZ),
+                pos: new THREE.Vector3(spawnX, 0, spawnZ),
                 vel: new THREE.Vector3(0, 0, 0),
                 isHeld: false,
                 isAirborne: false,
@@ -369,7 +720,7 @@ window.ZombieSystem = (function () {
             zombies.push(z);
             hitBoxes.push(parts.hitBox);
 
-            if (typeKey === 'boss') {
+            if (typeKey === 'boss' || typeKey === 'godzilla') {
                 activeBoss = z;
                 if (callbacks && callbacks.onBossSpawn) {
                     callbacks.onBossSpawn(z);
@@ -405,6 +756,21 @@ window.ZombieSystem = (function () {
 
             if (activeBoss === z) {
                 activeBoss = null;
+            }
+
+            // Defeating final boss Godzilla instantly vaporizes any remaining Wave 20 minions!
+            if (z.type === 'godzilla') {
+                toSpawnQueue = [];
+                for (let k = zombies.length - 1; k >= 0; k--) {
+                    const minion = zombies[k];
+                    if (minion && minion.alive && minion !== z) {
+                        minion.alive = false;
+                        scene.remove(minion.meshParts.root);
+                        const mhIdx = hitBoxes.indexOf(minion.meshParts.hitBox);
+                        if (mhIdx !== -1) hitBoxes.splice(mhIdx, 1);
+                        zombies.splice(k, 1);
+                    }
+                }
             }
 
             GameAudio.playZombieDeath();
@@ -461,14 +827,23 @@ window.ZombieSystem = (function () {
                     if (spawnTimer <= 0 && zombies.length < maxSimultaneous) {
                         const nextType = toSpawnQueue.shift();
                         spawnZombie(nextType);
-                        spawnTimer = Math.max(0.38, 1.35 - wave * 0.08);
+                        spawnTimer = Math.max(0.25, 0.85 - wave * 0.03);
                     }
                 } else if (zombies.length === 0) {
                     waveActive = false;
-                    betweenWaveTimer = 3.6;
-                    GameAudio.playWaveClear();
-                    if (callbacks && callbacks.onWaveClear) {
-                        callbacks.onWaveClear(wave);
+                    if (wave >= MAX_WAVE) {
+                        // FINAL WAVE 20 CLEARED!! Trigger Victory & Return to Beginning!
+                        betweenWaveTimer = 0;
+                        GameAudio.playVictoryFanfare();
+                        if (callbacks && callbacks.onAllWavesClear) {
+                            callbacks.onAllWavesClear(wave);
+                        }
+                    } else {
+                        betweenWaveTimer = 2.4;
+                        GameAudio.playWaveClear();
+                        if (callbacks && callbacks.onWaveClear) {
+                            callbacks.onWaveClear(wave);
+                        }
                     }
                 }
             } else if (betweenWaveTimer > 0) {
@@ -495,10 +870,90 @@ window.ZombieSystem = (function () {
 
                 // Telekinesis aura animation
                 m.auraGroup.visible = z.isHeld;
+                // Godzilla Kaiju special animations (tail sway, glowing dorsal fins, Atomic Breath!)
+                if (z.type === 'godzilla' && m.tailPivot) {
+                    m.tailPivot.rotation.y = Math.sin(elapsed * 2.1) * 0.34;
+                    if (z.isHeld || z.isAirborne) {
+                        m.breathBeam.visible = false;
+                        m.mouthCore.visible = false;
+                        m.jawPivot.rotation.x = 0.55; // Roaring while lifted!
+                    } else {
+                        z.breathTimer -= dt;
+                        if (z.breathActiveTimer > 0) {
+                            z.breathActiveTimer -= dt;
+                            m.jawPivot.rotation.x = 0.62;
+                            m.mouthCore.visible = true;
+                            m.finMat.emissiveIntensity = 2.4 + Math.sin(elapsed * 28) * 0.7;
+
+                            // Aim blazing blue Atomic Breath toward the player!
+                            m.breathBeam.visible = true;
+                            const mouthLocal = new THREE.Vector3(0, 18.6, 5.8);
+                            m.breathBeam.position.copy(mouthLocal);
+                            const targetLocal = m.root.worldToLocal(playerPos.clone());
+                            targetLocal.y = Math.max(0.5, targetLocal.y - 0.3);
+                            const bLen = Math.max(6, mouthLocal.distanceTo(targetLocal));
+                            m.breathBeam.lookAt(m.root.localToWorld(targetLocal.clone()));
+                            const pulse = 1 + Math.sin(elapsed * 35) * 0.25;
+                            m.breathBeam.scale.set(pulse, pulse, bLen);
+                        } else {
+                            m.breathBeam.visible = false;
+                            m.mouthCore.visible = false;
+                            m.jawPivot.rotation.x = 0.12 + Math.sin(elapsed * 2.5) * 0.08;
+                            m.finMat.emissiveIntensity = 0.75 + Math.sin(elapsed * 4) * 0.25;
+
+                            if (z.breathTimer <= 0) {
+                                z.breathTimer = 5.5;
+                                z.breathActiveTimer = 1.9;
+                                GameAudio.playAtomicBreath();
+                            }
+                        }
+                    }
+                }
+
                 if (z.isHeld) {
                     m.ring1.rotation.z = elapsed * 5.2;
                     m.ring2.rotation.x = elapsed * 4.4;
                     m.ring2.rotation.y = elapsed * 3.1;
+                }
+
+                // Godzilla Kaiju special animations (tail sway, glowing dorsal fins, Atomic Breath!)
+                if (z.type === 'godzilla' && m.tailPivot) {
+                    m.tailPivot.rotation.y = Math.sin(elapsed * 2.1) * 0.34;
+                    if (z.isHeld || z.isAirborne) {
+                        m.breathBeam.visible = false;
+                        m.mouthCore.visible = false;
+                        m.jawPivot.rotation.x = 0.55; // Roaring while lifted!
+                    } else {
+                        z.breathTimer -= dt;
+                        if (z.breathActiveTimer > 0) {
+                            z.breathActiveTimer -= dt;
+                            m.jawPivot.rotation.x = 0.62;
+                            m.mouthCore.visible = true;
+                            m.finMat.emissiveIntensity = 2.4 + Math.sin(elapsed * 28) * 0.7;
+
+                            // Aim blazing blue Atomic Breath toward the player!
+                            m.breathBeam.visible = true;
+                            const mouthLocal = new THREE.Vector3(0, 18.6, 5.8);
+                            m.breathBeam.position.copy(mouthLocal);
+                            const targetLocal = m.root.worldToLocal(playerPos.clone());
+                            targetLocal.y = Math.max(0.5, targetLocal.y - 0.3);
+                            const bLen = Math.max(6, mouthLocal.distanceTo(targetLocal));
+                            m.breathBeam.lookAt(m.root.localToWorld(targetLocal.clone()));
+                            const pulse = 1 + Math.sin(elapsed * 35) * 0.25;
+                            m.breathBeam.scale.set(pulse, pulse, bLen);
+                        } else {
+                            m.breathBeam.visible = false;
+                            m.mouthCore.visible = false;
+                            m.jawPivot.rotation.x = 0.12 + Math.sin(elapsed * 2.5) * 0.08;
+                            m.finMat.emissiveIntensity = 0.75 + Math.sin(elapsed * 4) * 0.25;
+
+                            if (z.breathTimer <= 0) {
+                                z.breathTimer = 5.5;
+                                z.breathActiveTimer = 1.9;
+                                GameAudio.playAtomicBreath();
+                            }
+                        }
+                    }
                 }
 
                 if (z.isHeld) {
@@ -626,15 +1081,21 @@ window.ZombieSystem = (function () {
                         m.root.rotation.y = targetYaw;
 
                         // Shamble/run limb animation
-                        const strideRate = z.speed * 2.1;
+                        const strideRate = z.type === 'godzilla' ? 3.2 : (z.speed * 2.1);
                         const t = elapsed * strideRate + z.animPhase;
-                        m.leftLegPivot.rotation.x = Math.sin(t) * 0.65;
-                        m.rightLegPivot.rotation.x = -Math.sin(t) * 0.65;
-                        m.leftArmPivot.rotation.x = -Math.PI * 0.44 + Math.sin(t) * 0.25;
-                        m.rightArmPivot.rotation.x = -Math.PI * 0.44 - Math.sin(t) * 0.25;
-                        m.leftArmPivot.rotation.z = 0.08;
-                        m.rightArmPivot.rotation.z = -0.08;
-                        m.headGroup.rotation.z = Math.sin(t * 0.5) * 0.1;
+                        const legSwing = z.type === 'godzilla' ? 0.38 : 0.65;
+                        m.leftLegPivot.rotation.x = Math.sin(t) * legSwing;
+                        m.rightLegPivot.rotation.x = -Math.sin(t) * legSwing;
+                        if (z.type !== 'godzilla') {
+                            m.leftArmPivot.rotation.x = -Math.PI * 0.44 + Math.sin(t) * 0.25;
+                            m.rightArmPivot.rotation.x = -Math.PI * 0.44 - Math.sin(t) * 0.25;
+                            m.leftArmPivot.rotation.z = 0.08;
+                            m.rightArmPivot.rotation.z = -0.08;
+                            m.headGroup.rotation.z = Math.sin(t * 0.5) * 0.1;
+                        } else {
+                            m.leftArmPivot.rotation.x = Math.sin(t) * 0.18;
+                            m.rightArmPivot.rotation.x = -Math.sin(t) * 0.18;
+                        }
                     } else {
                         // Attack player!
                         const targetYaw = Math.atan2(dx, dz);
@@ -695,6 +1156,7 @@ window.ZombieSystem = (function () {
         }
 
         return {
+            MAX_WAVE,
             zombies,
             hitBoxes,
             startWave,
@@ -702,6 +1164,7 @@ window.ZombieSystem = (function () {
             update,
             reset,
             getWave: () => wave,
+            getMaxWave: () => MAX_WAVE,
             getRemainingCount: () => zombies.length + toSpawnQueue.length,
             getActiveBoss: () => activeBoss
         };

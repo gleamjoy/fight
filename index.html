@@ -8,7 +8,7 @@
     <meta name="theme-color" content="#0d0a14">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161026'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23ffd573' stroke-width='4'/%3E%3Cpath d='M32 14 L38 32 L32 50 L26 32 Z' fill='%2345f5ff'/%3E%3C/svg%3E">
     <title>콜로세움 마력 아레나 — 1인칭 좀비 서바이벌</title>
-    <link rel="stylesheet" href="css/style.css?v=5">
+    <link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
     <div id="game-container"></div>
@@ -36,8 +36,8 @@
         <!-- Top Center: Wave Status & Boss HP -->
         <div class="hud-top-center">
             <div class="wave-box">
-                <div class="wave-title">WAVE <span id="wave-num">1</span></div>
-                <div class="wave-sub">남은 좀비 <strong id="zombies-left">0</strong></div>
+                <div class="wave-title">WAVE <span id="wave-num">1 / 20</span></div>
+                <div class="wave-sub">남은 적 <strong id="zombies-left">0</strong></div>
             </div>
             <div id="boss-bar-wrap" class="boss-bar-wrap">
                 <div id="boss-bar-text" class="boss-bar-text">콜로세움 군주</div>
@@ -195,8 +195,11 @@
                 </div>
             </div>
 
-            <button id="btn-start" class="btn-primary">전투 시작</button>
-            <div class="hint-line">무적 활성화 · WASD/방향키 이동 · Space 날기 · Shift 내려오기 · E 카타나 · F 전부 띄우기</div>
+            <div class="title-btn-group">
+                <button id="btn-start" class="btn-primary">전투 시작 (WAVE 1 ~ 20)</button>
+                <button id="btn-start-godzilla" class="btn-godzilla">최종 보스 · 초거대 고질라 바로 도전 (WAVE 20)</button>
+            </div>
+            <div class="hint-line">무적 활성화 · 20웨이브 최종 보스 고질라 격파 시 처음 화면 복귀!</div>
         </div>
     </div>
 
@@ -249,12 +252,46 @@
         </div>
     </div>
 
+    <!-- ==========================================
+         VICTORY OVERLAY (WAVE 20 GODZILLA CLEAR!)
+         ========================================== -->
+    <div id="victory-screen" class="overlay hidden">
+        <div class="panel menu-panel victory-panel">
+            <div class="eyebrow victory">FINAL WAVE 20 CLEAR!</div>
+            <h2>고질라 격파 완료!</h2>
+            <p class="subtitle">
+                초거대 최종 보스 <strong>고질라</strong>를 쓰러뜨리고<br>
+                콜로세움 20웨이브를 모두 정복했습니다!
+            </p>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <span>최종 단계</span>
+                    <strong>WAVE 20 / 20</strong>
+                </div>
+                <div class="stat-card">
+                    <span>처치한 몬스터</span>
+                    <strong id="vic-kills">0마리</strong>
+                </div>
+                <div class="stat-card">
+                    <span>마력/카타나 콤보</span>
+                    <strong id="vic-magic-kills">0마리</strong>
+                </div>
+                <div class="stat-card">
+                    <span>최종 점수</span>
+                    <strong id="vic-score">0</strong>
+                </div>
+            </div>
+            <div class="best-line"><strong id="vic-countdown">5</strong>초 후 처음 화면으로 돌아갑니다...</div>
+            <button id="btn-victory-return" class="btn-primary">지금 처음으로 돌아가기</button>
+        </div>
+    </div>
+
     <!-- Classic scripts: works seamlessly via double-click file:// OR http://localhost -->
     <script src="lib/three.min.js"></script>
-    <script src="js/audio.js?v=5"></script>
-    <script src="js/colosseum.js?v=5"></script>
-    <script src="js/zombies.js?v=5"></script>
-    <script src="js/magic.js?v=5"></script>
-    <script src="js/game.js?v=5"></script>
+    <script src="js/audio.js?v=6"></script>
+    <script src="js/colosseum.js?v=6"></script>
+    <script src="js/zombies.js?v=6"></script>
+    <script src="js/magic.js?v=6"></script>
+    <script src="js/game.js?v=6"></script>
 </body>
 </html>

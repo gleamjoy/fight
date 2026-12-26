@@ -421,6 +421,101 @@ window.GameAudio = (function () {
         });
     }
 
+    function playGodzillaRoar() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+
+        // Iconic screeching metallic kaiju shriek + earth-shaking sub-bass growl!
+        const shriek = c.createOscillator();
+        const shriekGain = c.createGain();
+        const shriekFilter = c.createBiquadFilter();
+        shriek.type = 'sawtooth';
+        shriek.frequency.setValueAtTime(520, now);
+        shriek.frequency.exponentialRampToValueAtTime(290, now + 0.55);
+        shriek.frequency.exponentialRampToValueAtTime(92, now + 1.85);
+        shriekFilter.type = 'bandpass';
+        shriekFilter.frequency.setValueAtTime(1100, now);
+        shriekFilter.frequency.exponentialRampToValueAtTime(240, now + 1.85);
+        shriekFilter.Q.value = 3.2;
+
+        shriekGain.gain.setValueAtTime(0.001, now);
+        shriekGain.gain.linearRampToValueAtTime(0.45, now + 0.12);
+        shriekGain.gain.setValueAtTime(0.38, now + 0.9);
+        shriekGain.gain.exponentialRampToValueAtTime(0.001, now + 1.95);
+
+        shriek.connect(shriekFilter);
+        shriekFilter.connect(shriekGain);
+        shriekGain.connect(masterGain);
+        shriek.start(now);
+        shriek.stop(now + 2.0);
+
+        // Deep sub-bass Kaiju rumble
+        const sub = c.createOscillator();
+        const subGain = c.createGain();
+        sub.type = 'sawtooth';
+        sub.frequency.setValueAtTime(78, now);
+        sub.frequency.linearRampToValueAtTime(42, now + 1.9);
+        const subFilter = c.createBiquadFilter();
+        subFilter.type = 'lowpass';
+        subFilter.frequency.value = 180;
+        subGain.gain.setValueAtTime(0.001, now);
+        subGain.gain.linearRampToValueAtTime(0.5, now + 0.2);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+
+        sub.connect(subFilter);
+        subFilter.connect(subGain);
+        subGain.connect(masterGain);
+        sub.start(now);
+        sub.stop(now + 2.05);
+    }
+
+    function playAtomicBreath() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(95, now);
+        osc.frequency.exponentialRampToValueAtTime(260, now + 0.5);
+        osc.frequency.linearRampToValueAtTime(140, now + 1.6);
+        const filter = c.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(600, now);
+        filter.Q.value = 2.0;
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.3, now + 0.15);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.7);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 1.75);
+    }
+
+    function playVictoryFanfare() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const melody = [392.0, 523.25, 659.25, 783.99, 1046.5];
+        melody.forEach((freq, i) => {
+            const t = now + i * 0.13;
+            const osc = c.createOscillator();
+            const gain = c.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.28, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(t);
+            osc.stop(t + 0.72);
+        });
+    }
+
     return {
         ensureContext,
         setMuted,
@@ -437,6 +532,9 @@ window.GameAudio = (function () {
         playZombieDeath,
         playPlayerHurt,
         playWaveHorn,
-        playWaveClear
+        playWaveClear,
+        playGodzillaRoar,
+        playAtomicBreath,
+        playVictoryFanfare
     };
 })();

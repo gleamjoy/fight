@@ -416,17 +416,21 @@ window.MagicSystem = (function () {
 
             camera.getWorldPosition(tmpCamPos);
             const dist = tmpCamPos.distanceTo(heldZombie.pos);
-            holdDistance = Math.max(7.5, Math.min(18.0, dist));
+            if (heldZombie.type === 'godzilla') {
+                holdDistance = Math.max(24.0, Math.min(34.0, dist));
+            } else {
+                holdDistance = Math.max(7.5, Math.min(18.0, dist));
+            }
             prevHeldPos.copy(heldZombie.pos);
             heldVelocity.set(0, 0, 0);
 
             GameAudio.playGrab();
             GameAudio.setTelekinesisActive(true);
             spawnParticles(
-                heldZombie.pos.clone().add(new THREE.Vector3(0, 1.2, 0)),
-                0xc86bff, 14, 5.5, 0.45
+                heldZombie.pos.clone().add(new THREE.Vector3(0, heldZombie.height * 0.5, 0)),
+                0xc86bff, heldZombie.type === 'godzilla' ? 28 : 14, 7.5, 0.55
             );
-            spawnShockwave(heldZombie.pos, 0xc86bff, 3.2, 0.35);
+            spawnShockwave(heldZombie.pos, 0xc86bff, heldZombie.type === 'godzilla' ? 11.0 : 3.2, 0.45);
             return true;
         }
 
@@ -767,10 +771,10 @@ window.MagicSystem = (function () {
             camera.getWorldDirection(tmpDir);
 
             // Compute floating target position along player's aim!
-            // Looking straight ahead floats the zombie cleanly above ground; looking up lifts it sky-high!
+            // Looking straight ahead floats the monster cleanly above ground; looking up lifts it sky-high!
             tmpTarget.copy(tmpCamPos).addScaledVector(tmpDir, holdDistance);
-            const minHoverY = 2.6;
-            const maxHoverY = 50.0;
+            const minHoverY = heldZombie.type === 'godzilla' ? 6.0 : 2.6;
+            const maxHoverY = 54.0;
             tmpTarget.y = Math.max(minHoverY, Math.min(maxHoverY, tmpTarget.y));
 
             // Keep inside Colosseum walls
