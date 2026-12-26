@@ -230,6 +230,45 @@ window.MagicSystem = (function () {
         const laserLight = new THREE.PointLight(0x45e8ff, 0, 18, 1.5);
         scene.add(laserLight);
 
+        // Deflected Laser Ricochet Beam (when Godzilla bounces the Laser Wave off his armor!)
+        const deflectBeamGroup = new THREE.Group();
+        deflectBeamGroup.visible = false;
+        scene.add(deflectBeamGroup);
+
+        const deflectCore = new THREE.Mesh(
+            coreGeo,
+            new THREE.MeshBasicMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.95,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            })
+        );
+        const deflectOuter = new THREE.Mesh(
+            outerGeo,
+            new THREE.MeshBasicMaterial({
+                color: 0xffd166,
+                transparent: true,
+                opacity: 0.65,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            })
+        );
+        const deflectShieldRing = new THREE.Mesh(
+            new THREE.TorusGeometry(1.4, 0.12, 8, 24),
+            new THREE.MeshBasicMaterial({
+                color: 0xffd166,
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            })
+        );
+        deflectBeamGroup.add(deflectCore);
+        deflectBeamGroup.add(deflectOuter);
+        deflectBeamGroup.add(deflectShieldRing);
+
         // ============================================================
         // 3. TELEKINESIS TETHER BEAM (좌수 -> 들어올린 몬스터 마력 광선)
         // ============================================================
@@ -309,6 +348,7 @@ window.MagicSystem = (function () {
         let firingLaser = false;
         let laserHitSoundTimer = 0;
         let laserSparkTimer = 0;
+        let deflectAlertCooldown = 0;
 
         // Katana Combo State (zero cooldown — rapid continuous combo!)
         let katanaHolding = false;
@@ -373,6 +413,7 @@ window.MagicSystem = (function () {
         function stopLaser() {
             firingLaser = false;
             laserGroup.visible = false;
+            deflectBeamGroup.visible = false;
             impactOrb.visible = false;
             laserLight.intensity = 0;
             GameAudio.setLaserActive(false);
@@ -407,6 +448,19 @@ window.MagicSystem = (function () {
                 }
             }
             if (!target) return false;
+
+            // GODZILLA DEFLECTS TELEKINESIS LIFT!
+            if (target.type === 'godzilla') {
+                GameAudio.playDeflect();
+                const barrierPos = target.pos.clone().add(new THREE.Vector3(0, target.height * 0.45, 0));
+                spawnParticles(barrierPos, 0xffd166, 22, 10, 0.5);
+                spawnShockwave(target.pos, 0xffd166, 12.0, 0.48);
+                if (callbacks && callbacks.onScreenShake) callbacks.onScreenShake(0.22);
+                if (callbacks && callbacks.onGodzillaDeflect) {
+                    callbacks.onGodzillaDeflect('lift');
+                }
+                return false;
+            }
 
             heldZombie = target;
             heldZombie.isHeld = true;
@@ -556,13 +610,14 @@ window.MagicSystem = (function () {
                 const zCenter = z.pos.clone().add(new THREE.Vector3(0, z.height * 0.5, 0));
                 const toZ = zCenter.sub(tmpCamPos);
                 const dist = toZ.length();
-                if (dist <= cleaveRange) {
+                // Account for monster radius so colossal Godzilla is reliably hit in close-to-mid range!
+                if (dist <= cleaveRange + z.radius) {
                     const dot = toZ.clone().divideScalar(dist || 1).dot(tmpDir);
-                    if (dot > 0.25 || dist < 3.0) {
+                    if (dot > 0.2 || dist < 3.5 + z.radius) {
                         const isAerial = z.isHeld || z.isAirborne;
                         const dmg = isAerial ? cleaveDmg * 1.7 : cleaveDmg;
                         const src = isAerial ? 'aerial_katana' : (isFinisher ? 'katana_finisher' : 'katana');
-                        if (!z.isHeld) {
+                        if (!z.isHeld && z.type !== 'godzilla') {
                             z.vel.x += tmpDir.x * (isFinisher ? 16 : 9);
                             z.vel.z += tmpDir.z * (isFinisher ? 16 : 9);
                             if (isFinisher) {
@@ -571,8 +626,11 @@ window.MagicSystem = (function () {
                                 z.spinVel.set(5, 4, -5);
                             }
                         }
-                        zombieMgr.damageZombie(z, dmg, src, z.pos.clone().add(new THREE.Vector3(0, 1.1, 0)));
-                        spawnParticles(z.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), slashColor, 10, 8, 0.35);
+                        const hitPos = z.type === 'godzilla'
+                            ? tmpCamPos.clone().addScaledVector(tmpDir, Math.max(2, dist - z.radius))
+                            : z.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+                        zombieMgr.damageZombie(z, dmg, src, hitPos);
+                        spawnParticles(hitPos, slashColor, z.type === 'godzilla' ? 16 : 10, 9, 0.4);
                         hitAny = true;
                     }
                 }
@@ -598,17 +656,24 @@ window.MagicSystem = (function () {
             }
         }
 
-        // F key: Mass Levitation Wave (lifts all nearby zombies in front/around you — NO cooldown!)
+        // F key: Mass Levitation Wave (lifts all nearby zombies — Godzilla deflects it!)
         function castMassLift() {
             camera.getWorldPosition(tmpCamPos);
             camera.getWorldDirection(tmpDir);
 
             let liftedCount = 0;
+            let deflectedGodzilla = false;
             for (let i = 0; i < zombieMgr.zombies.length; i++) {
                 const z = zombieMgr.zombies[i];
                 if (!z.alive || z.isHeld) continue;
                 const dist = z.pos.distanceTo(tmpCamPos);
-                if (dist <= 20) {
+                if (dist <= 22 + z.radius) {
+                    if (z.type === 'godzilla') {
+                        deflectedGodzilla = true;
+                        spawnShockwave(z.pos, 0xffd166, 13, 0.5);
+                        spawnParticles(z.pos.clone().add(new THREE.Vector3(0, 8, 0)), 0xffd166, 20, 10, 0.5);
+                        continue;
+                    }
                     const liftVel = (14.5 + Math.random() * 4.0) / Math.sqrt(z.mass * 0.75);
                     z.vel.y = Math.max(z.vel.y, liftVel);
                     // Gentle outward push
@@ -629,7 +694,14 @@ window.MagicSystem = (function () {
                 }
             }
 
-            GameAudio.playMassLift();
+            if (deflectedGodzilla) {
+                GameAudio.playDeflect();
+                if (callbacks && callbacks.onGodzillaDeflect) {
+                    callbacks.onGodzillaDeflect('lift');
+                }
+            } else {
+                GameAudio.playMassLift();
+            }
             const waveCenter = tmpCamPos.clone();
             waveCenter.y = 0.2;
             spawnShockwave(waveCenter, 0xc86bff, 18, 0.55);
@@ -644,7 +716,11 @@ window.MagicSystem = (function () {
         }
 
         function updateLaser(dt, elapsed) {
-            if (!firingLaser) return;
+            if (deflectAlertCooldown > 0) deflectAlertCooldown -= dt;
+            if (!firingLaser) {
+                deflectBeamGroup.visible = false;
+                return;
+            }
 
             raycaster.setFromCamera(screenCenter, camera);
             const maxDist = 110;
@@ -726,37 +802,74 @@ window.MagicSystem = (function () {
                 spawnParticles(hitPoint, hitZombie ? 0xff4df0 : 0x55f6ff, 2, 6.5, 0.26);
             }
 
-            // Apply continuous Laser Wave damage + AoE wave splash!
+            // Apply continuous Laser Wave damage (OR DEFLECT off Godzilla!)
             if (hitZombie && hitZombie.alive) {
-                const isAerialCombo = hitZombie.isHeld || hitZombie.isAirborne;
-                const dps = isAerialCombo ? 195 : 135; // Bonus damage to lifted zombies!
-                const dmg = dps * dt;
+                if (hitZombie.type === 'godzilla') {
+                    // GODZILLA DEFLECTS LASER WAVE! Render blazing ricochet beam bouncing skyward!
+                    const bounceDir = raycaster.ray.direction.clone().negate();
+                    bounceDir.x += Math.sin(elapsed * 9) * 0.85 + 0.55;
+                    bounceDir.y = Math.abs(bounceDir.y) + 0.75;
+                    bounceDir.z += Math.cos(elapsed * 7) * 0.65;
+                    bounceDir.normalize();
+                    const bounceEnd = hitPoint.clone().addScaledVector(bounceDir, 28);
 
-                // Slight laser knockback push (unless currently held)
-                if (!hitZombie.isHeld) {
-                    hitZombie.vel.x += raycaster.ray.direction.x * 16 * dt;
-                    hitZombie.vel.z += raycaster.ray.direction.z * 16 * dt;
-                }
+                    deflectBeamGroup.visible = true;
+                    deflectBeamGroup.position.copy(hitPoint);
+                    deflectBeamGroup.lookAt(bounceEnd);
+                    deflectCore.scale.set(pulse * 1.1, pulse * 1.1, 28);
+                    deflectOuter.scale.set(pulse * 1.35, pulse * 1.35, 28);
+                    deflectShieldRing.rotation.z = elapsed * 10;
+                    deflectShieldRing.scale.setScalar(1 + Math.sin(elapsed * 30) * 0.25);
 
-                zombieMgr.damageZombie(hitZombie, dmg, isAerialCombo ? 'aerial_laser' : 'laser', hitPoint);
+                    laserSparkTimer -= dt;
+                    if (laserSparkTimer <= 0) {
+                        laserSparkTimer = 0.05;
+                        spawnParticles(hitPoint, 0xffd166, 4, 11, 0.32);
+                    }
 
-                // Splash laser wave damage to clustered zombies right next to beam impact
-                for (let i = zombieMgr.zombies.length - 1; i >= 0; i--) {
-                    const other = zombieMgr.zombies[i];
-                    if (other === hitZombie || !other.alive) continue;
-                    if (other.pos.distanceTo(hitPoint) < 2.5) {
-                        zombieMgr.damageZombie(other, dps * 0.45 * dt, 'laser');
+                    laserHitSoundTimer -= dt;
+                    if (laserHitSoundTimer <= 0) {
+                        laserHitSoundTimer = 0.24;
+                        GameAudio.playDeflect();
+                        if (deflectAlertCooldown <= 0 && callbacks && callbacks.onGodzillaDeflect) {
+                            deflectAlertCooldown = 1.6;
+                            callbacks.onGodzillaDeflect('laser');
+                        }
+                    }
+                } else {
+                    deflectBeamGroup.visible = false;
+                    const isAerialCombo = hitZombie.isHeld || hitZombie.isAirborne;
+                    const dps = isAerialCombo ? 195 : 135; // Bonus damage to lifted zombies!
+                    const dmg = dps * dt;
+
+                    // Slight laser knockback push (unless currently held)
+                    if (!hitZombie.isHeld) {
+                        hitZombie.vel.x += raycaster.ray.direction.x * 16 * dt;
+                        hitZombie.vel.z += raycaster.ray.direction.z * 16 * dt;
+                    }
+
+                    zombieMgr.damageZombie(hitZombie, dmg, isAerialCombo ? 'aerial_laser' : 'laser', hitPoint);
+
+                    // Splash laser wave damage to clustered zombies right next to beam impact
+                    for (let i = zombieMgr.zombies.length - 1; i >= 0; i--) {
+                        const other = zombieMgr.zombies[i];
+                        if (other === hitZombie || !other.alive || other.type === 'godzilla') continue;
+                        if (other.pos.distanceTo(hitPoint) < 2.5) {
+                            zombieMgr.damageZombie(other, dps * 0.45 * dt, 'laser');
+                        }
+                    }
+
+                    laserHitSoundTimer -= dt;
+                    if (laserHitSoundTimer <= 0) {
+                        laserHitSoundTimer = 0.11;
+                        GameAudio.playHit();
+                        if (callbacks && callbacks.onHitMarker) {
+                            callbacks.onHitMarker(isAerialCombo);
+                        }
                     }
                 }
-
-                laserHitSoundTimer -= dt;
-                if (laserHitSoundTimer <= 0) {
-                    laserHitSoundTimer = 0.11;
-                    GameAudio.playHit();
-                    if (callbacks && callbacks.onHitMarker) {
-                        callbacks.onHitMarker(isAerialCombo);
-                    }
-                }
+            } else {
+                deflectBeamGroup.visible = false;
             }
         }
 
@@ -835,12 +948,16 @@ window.MagicSystem = (function () {
                     const z = zombieMgr.zombies[j];
                     if (!z.alive || sw.hitSet.has(z.id)) continue;
                     const zCenter = z.pos.clone().add(new THREE.Vector3(0, z.height * 0.5, 0));
-                    if (zCenter.distanceTo(sw.pos) < sw.radius + z.radius) {
+                    const hitDist = z.type === 'godzilla'
+                        ? Math.hypot(z.pos.x - sw.pos.x, z.pos.z - sw.pos.z)
+                        : zCenter.distanceTo(sw.pos);
+                    const inGodzillaY = z.type !== 'godzilla' || (sw.pos.y >= -1 && sw.pos.y <= z.height + 3);
+                    if (inGodzillaY && hitDist < sw.radius + z.radius) {
                         sw.hitSet.add(z.id);
                         const isAerial = z.isHeld || z.isAirborne;
                         const dmg = isAerial ? sw.damage * 1.6 : sw.damage;
                         const src = isAerial ? 'aerial_katana' : (sw.isFinisher ? 'katana_finisher' : 'katana');
-                        if (!z.isHeld) {
+                        if (!z.isHeld && z.type !== 'godzilla') {
                             const dir = sw.vel.clone().normalize();
                             z.vel.x += dir.x * (sw.isFinisher ? 15 : 8);
                             z.vel.z += dir.z * (sw.isFinisher ? 15 : 8);
@@ -849,8 +966,8 @@ window.MagicSystem = (function () {
                                 z.isAirborne = true;
                             }
                         }
-                        zombieMgr.damageZombie(z, dmg, src, zCenter);
-                        spawnParticles(zCenter, sw.color, 10, 7.5, 0.36);
+                        zombieMgr.damageZombie(z, dmg, src, sw.pos);
+                        spawnParticles(sw.pos, sw.color, z.type === 'godzilla' ? 16 : 10, 8.5, 0.4);
                         GameAudio.playKatanaHit();
                         if (callbacks && callbacks.onHitMarker) callbacks.onHitMarker(isAerial || sw.isFinisher);
                     }

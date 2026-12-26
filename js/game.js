@@ -211,8 +211,8 @@
                 player.screenShake = Math.max(player.screenShake, 0.85);
                 showWaveBanner(
                     `FINAL WAVE ${waveNum} — 최종 보스: 고질라!`,
-                    `초거대 괴수 고질라가 콜로세움에 강림했습니다!`,
-                    4.2
+                    `레이저와 부양을 튕겨내는 괴수! 오직 카타나(E)로 베어 쓰러뜨리세요!`,
+                    4.6
                 );
             } else {
                 showWaveBanner(
@@ -378,6 +378,18 @@
             massLiftFlashTimer = 0.35;
             if (count > 0) {
                 pushKillFeed(`광역 마력 부양! 몬스터 ${count}마리 공중 제압`, 'magic');
+            }
+        },
+        onGodzillaDeflect(kind) {
+            const msg = kind === 'laser'
+                ? '🛡️ 고질라가 레이저파를 튕겨냈습니다! 카타나(E)만 통합니다!'
+                : '🛡️ 고질라가 마력 부양을 튕겨냈습니다! 카타나(E)로 공격하세요!';
+            pushKillFeed(msg, 'katana');
+            if (elBossAttackAlert) {
+                elBossAttackAlert.textContent = msg;
+                elBossAttackAlert.classList.add('show');
+                elBossAttackAlert.classList.remove('phase2');
+                bossAlertTimer = 2.0;
             }
         }
     });
@@ -1199,9 +1211,14 @@
             const hover = magicSys.findTargetZombie(75, 22);
             if (hover) {
                 elCrosshair.className = firing ? 'crosshair firing' : 'crosshair target';
-                elTargetHint.textContent = `자동조준: ${hover.name} — 좌클릭: 레이저 · 우클릭: 띄우기 · E: 카타나`;
-                elTargetHint.classList.add('show');
-                elTargetHint.classList.remove('holding');
+                if (hover.type === 'godzilla') {
+                    elTargetHint.textContent = `🛡️ ${hover.name} — 레이저·부양 반사! 오직 카타나(E)만 통함!`;
+                    elTargetHint.classList.add('show', 'holding');
+                } else {
+                    elTargetHint.textContent = `자동조준: ${hover.name} — 좌클릭: 레이저 · 우클릭: 띄우기 · E: 카타나`;
+                    elTargetHint.classList.add('show');
+                    elTargetHint.classList.remove('holding');
+                }
             } else {
                 elCrosshair.className = firing ? 'crosshair firing' : 'crosshair';
                 elTargetHint.classList.remove('show', 'holding');

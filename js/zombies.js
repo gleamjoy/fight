@@ -805,14 +805,15 @@ window.ZombieSystem = (function () {
         function damageZombie(z, amount, sourceType, hitPoint) {
             if (!z || !z.alive) return false;
 
-            // Godzilla Armored Kaiju Scales: heavy damage resistance so his HP drains slowly & dramatically!
+            // GODZILLA IMMUNITY: Deflects Laser, Telekinesis & non-Katana damage! ONLY Katana hurts Godzilla!
             let finalDmg = amount;
             if (z.type === 'godzilla') {
-                finalDmg = amount * 0.45;
-                // Cap massive single slam bursts so Godzilla cannot be one-shot!
-                if (sourceType === 'throw' || sourceType === 'fall' || sourceType === 'wall_slam' || sourceType === 'slam_aoe') {
-                    finalDmg = Math.min(finalDmg, 680);
+                const isKatana = (sourceType === 'katana' || sourceType === 'katana_finisher' || sourceType === 'aerial_katana');
+                if (!isKatana) {
+                    return false;
                 }
+                // Heavy armored kaiju scales: Katana works, while HP stays very durable!
+                finalDmg = amount * 0.55;
             }
 
             z.hp -= finalDmg;

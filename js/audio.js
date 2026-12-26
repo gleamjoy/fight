@@ -601,6 +601,33 @@ window.GameAudio = (function () {
         osc.stop(now + 0.36);
     }
 
+    function playDeflect() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        // Sharp metallic energy ricochet "TING / BWOING!"
+        const osc1 = c.createOscillator();
+        const osc2 = c.createOscillator();
+        const gain = c.createGain();
+        osc1.type = 'triangle';
+        osc2.type = 'sine';
+        osc1.frequency.setValueAtTime(1450, now);
+        osc1.frequency.exponentialRampToValueAtTime(620, now + 0.24);
+        osc2.frequency.setValueAtTime(2180, now);
+        osc2.frequency.exponentialRampToValueAtTime(980, now + 0.2);
+
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(masterGain);
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 0.27);
+        osc2.stop(now + 0.27);
+    }
+
     return {
         ensureContext,
         setMuted,
@@ -623,6 +650,7 @@ window.GameAudio = (function () {
         playGodzillaStomp,
         playGodzillaTailWhip,
         playPlasmaFireball,
+        playDeflect,
         playVictoryFanfare
     };
 })();
