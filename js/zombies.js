@@ -609,11 +609,17 @@ window.ZombieSystem = (function () {
         const hitBoxes = []; // Flat list of hitBox meshes for fast Three.js Raycaster
         const kaijuProjectiles = []; // Godzilla Atomic Plasma Fireballs & Attack Shockwaves!
         const kaijuRings = [];       // Expanding seismic & tail-whip attack rings
+        const shatterFragments = []; // Glowing 3D Godzilla shatter pieces on death!
+        let dyingGodzilla = null;    // Active cinematic Godzilla freeze -> glow -> shatter sequence
         let nextId = 1;
 
         const fireballGeo = new THREE.SphereGeometry(1.15, 12, 10);
         const kaijuRingGeo = new THREE.RingGeometry(0.75, 1.0, 36);
         kaijuRingGeo.rotateX(-Math.PI / 2);
+        const shardBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+        const shardCrystalGeo = new THREE.OctahedronGeometry(0.85, 0);
+        const lightRayGeo = new THREE.ConeGeometry(1.6, 30, 8, 1, true);
+        lightRayGeo.translate(0, 15, 0);
 
         function spawnKaijuRing(pos, colorHex, maxScale, duration, yOffset) {
             const mesh = new THREE.Mesh(
@@ -841,8 +847,168 @@ window.ZombieSystem = (function () {
             return false;
         }
 
+        function startGodzillaDeathSequence(z, sourceType) {
+            // Freeze Godzilla in place, remove hitbox & minions, begin glowing collapse!
+            z.alive = false;
+            z.hp = 0;
+            const idx = zombies.indexOf(z);
+            if (idx !== -1) zombies.splice(idx, 1);
+            const hIdx = hitBoxes.indexOf(z.meshParts.hitBox);
+            if (hIdx !== -1) hitBoxes.splice(hIdx, 1);
+
+            // Clear any remaining Wave 20 escort minions & projectiles immediately
+            toSpawnQueue = [];
+            for (let k = zombies.length - 1; k >= 0; k--) {
+                const minion = zombies[k];
+                if (minion && minion !== z) {
+                    minion.alive = false;
+                    scene.remove(minion.meshParts.root);
+                    const mhIdx = hitBoxes.indexOf(minion.meshParts.hitBox);
+                    if (mhIdx !== -1) hitBoxes.splice(mhIdx, 1);
+                    zombies.splice(k, 1);
+                }
+            }
+            for (let i = kaijuProjectiles.length - 1; i >= 0; i--) {
+                scene.remove(kaijuProjectiles[i].mesh);
+                kaijuProjectiles[i].mats.forEach((m) => m.dispose());
+                kaijuProjectiles.splice(i, 1);
+            }
+
+            // Freeze Godzilla pose & hide breath/hp bar
+            const m = z.meshParts;
+            if (m.breathBeam) m.breathBeam.visible = false;
+            if (m.mouthCore) m.mouthCore.visible = true;
+            if (m.auraGroup) m.auraGroup.visible = false;
+            if (m.hpBar && m.hpBar.sprite) m.hpBar.sprite.visible = false;
+            if (m.jawPivot) m.jawPivot.rotation.x = 0.72; // Frozen in final roar!
+
+            // Radiant light shafts bursting out of Godzilla's glowing body!
+            const raysGroup = new THREE.Group();
+            raysGroup.position.set(z.pos.x, z.pos.y + 11, z.pos.z);
+            const rayMats = [];
+            for (let r = 0; r < 14; r++) {
+                const rMat = new THREE.MeshBasicMaterial({
+                    color: r % 2 === 0 ? 0x67e8f9 : 0xfff3b0,
+                    transparent: true,
+                    opacity: 0,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false,
+                    side: THREE.DoubleSide
+                });
+                const ray = new THREE.Mesh(lightRayGeo, rMat);
+                ray.rotation.set(
+                    (Math.random() - 0.5) * Math.PI,
+                    Math.random() * Math.PI * 2,
+                    (Math.random() - 0.5) * Math.PI
+                );
+                ray.scale.set(0.5, 0.2, 0.5);
+                raysGroup.add(ray);
+                rayMats.push(rMat);
+            }
+            scene.add(raysGroup);
+
+            // Brilliant dynamic light illuminating the Colosseum as Godzilla overcharges
+            const glowLight = new THREE.PointLight(0x80f5ff, 0, 75, 1.2);
+            glowLight.position.set(z.pos.x, z.pos.y + 12, z.pos.z);
+            scene.add(glowLight);
+
+            GameAudio.playGodzillaRoar();
+            GameAudio.playGodzillaDeathCharge();
+
+            if (callbacks && callbacks.onGodzillaDying) {
+                callbacks.onGodzillaDying(z);
+            }
+
+            dyingGodzilla = {
+                z,
+                sourceType,
+                basePos: z.pos.clone(),
+                timer: 0,
+                shatterTime: 2.35,   // Freeze + blinding glow duration
+                finishTime: 4.3,     // Watch all glowing shards bounce & dissolve before Victory screen!
+                shattered: false,
+                pulseTimer: 0,
+                raysGroup,
+                rayMats,
+                glowLight
+            };
+        }
+
+        function spawnGodzillaShatterFragments(basePos, rotY) {
+            // Burst 90+ massive 3D fragments from Godzilla's 22m tall silhouette (head, torso, limbs, tail, fins!)
+            const zones = [
+                { yMin: 1, yMax: 7, r: 4.5, count: 24 },   // Legs & lower body
+                { yMin: 7, yMax: 15, r: 4.2, count: 32 },  // Massive torso & arms
+                { yMin: 15, yMax: 21, r: 2.8, count: 18 }, // Neck & head
+                { yMin: 3, yMax: 16, r: 3.6, count: 22 }   // Glowing dorsal fin crystal shards!
+            ];
+
+            zones.forEach((zone, zIdx) => {
+                const isCrystal = zIdx === 3;
+                for (let i = 0; i < zone.count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const rad = Math.random() * zone.r;
+                    const px = basePos.x + Math.cos(angle) * rad;
+                    const py = basePos.y + zone.yMin + Math.random() * (zone.yMax - zone.yMin);
+                    const pz = basePos.z + Math.sin(angle) * rad;
+
+                    const mat = isCrystal
+                        ? new THREE.MeshBasicMaterial({
+                            color: i % 2 === 0 ? 0x55f6ff : 0xfff3b0,
+                            transparent: true,
+                            opacity: 1
+                        })
+                        : new THREE.MeshStandardMaterial({
+                            color: i % 3 === 0 ? 0x2a3833 : 0x455850,
+                            emissive: i % 2 === 0 ? 0x38e8ff : 0xffd166,
+                            emissiveIntensity: 1.4,
+                            roughness: 0.6,
+                            transparent: true,
+                            opacity: 1
+                        });
+
+                    const mesh = new THREE.Mesh(isCrystal ? shardCrystalGeo : shardBoxGeo, mat);
+                    mesh.position.set(px, py, pz);
+                    const sx = (isCrystal ? 0.8 : 0.9) + Math.random() * 1.45;
+                    const sy = (isCrystal ? 1.1 : 0.8) + Math.random() * 1.65;
+                    const sz = (isCrystal ? 0.7 : 0.8) + Math.random() * 1.35;
+                    mesh.scale.set(sx, sy, sz);
+                    mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+                    scene.add(mesh);
+
+                    // Explosive outward radial velocity + upward lift!
+                    const outDir = new THREE.Vector3(px - basePos.x, (py - (basePos.y + 9)) * 0.45 + 3.2, pz - basePos.z);
+                    if (outDir.lengthSq() < 0.01) outDir.set(Math.random() - 0.5, 1, Math.random() - 0.5);
+                    outDir.normalize();
+                    const speed = 10 + Math.random() * 20;
+                    const vel = outDir.multiplyScalar(speed);
+                    vel.y += 4 + Math.random() * 8;
+
+                    shatterFragments.push({
+                        mesh,
+                        mat,
+                        vel,
+                        rotVel: new THREE.Vector3(
+                            (Math.random() - 0.5) * 9,
+                            (Math.random() - 0.5) * 9,
+                            (Math.random() - 0.5) * 9
+                        ),
+                        age: 0,
+                        maxAge: 1.55 + Math.random() * 0.55
+                    });
+                }
+            });
+        }
+
         function killZombie(z, sourceType, hitPoint) {
             if (!z.alive) return;
+
+            // Special 3-stage cinematic death sequence for FINAL BOSS GODZILLA!
+            if (z.type === 'godzilla') {
+                startGodzillaDeathSequence(z, sourceType);
+                return;
+            }
+
             z.alive = false;
 
             const deathPos = hitPoint ? hitPoint.clone() : z.pos.clone().add(new THREE.Vector3(0, z.height * 0.5, 0));
@@ -855,21 +1021,6 @@ window.ZombieSystem = (function () {
 
             if (activeBoss === z) {
                 activeBoss = null;
-            }
-
-            // Defeating final boss Godzilla instantly vaporizes any remaining Wave 20 minions!
-            if (z.type === 'godzilla') {
-                toSpawnQueue = [];
-                for (let k = zombies.length - 1; k >= 0; k--) {
-                    const minion = zombies[k];
-                    if (minion && minion.alive && minion !== z) {
-                        minion.alive = false;
-                        scene.remove(minion.meshParts.root);
-                        const mhIdx = hitBoxes.indexOf(minion.meshParts.hitBox);
-                        if (mhIdx !== -1) hitBoxes.splice(mhIdx, 1);
-                        zombies.splice(k, 1);
-                    }
-                }
             }
 
             GameAudio.playZombieDeath();
@@ -928,7 +1079,7 @@ window.ZombieSystem = (function () {
                         spawnZombie(nextType);
                         spawnTimer = Math.max(0.25, 0.85 - wave * 0.03);
                     }
-                } else if (zombies.length === 0) {
+                } else if (zombies.length === 0 && !dyingGodzilla) {
                     waveActive = false;
                     if (wave >= MAX_WAVE) {
                         // FINAL WAVE 20 CLEARED!! Trigger Victory & Return to Beginning!
@@ -1531,6 +1682,132 @@ window.ZombieSystem = (function () {
                 }
             }
 
+            // Update Godzilla Cinematic Death Sequence (Freeze -> Radiant Glow -> Shatter!)
+            if (dyingGodzilla) {
+                const dg = dyingGodzilla;
+                dg.timer += dt;
+                const m = dg.z.meshParts;
+
+                if (!dg.shattered) {
+                    const p = Math.min(1, dg.timer / dg.shatterTime); // 0 -> 1
+
+                    // 1. Freeze in place + intensifying violent tremor!
+                    const jitter = 0.08 + p * p * 0.75;
+                    m.root.position.set(
+                        dg.basePos.x + (Math.random() - 0.5) * jitter,
+                        dg.basePos.y + (Math.random() - 0.5) * jitter * 0.4,
+                        dg.basePos.z + (Math.random() - 0.5) * jitter
+                    );
+
+                    // 2. Radiant blinding light ramps up across Godzilla's entire body!
+                    const glowColor = new THREE.Color().setRGB(
+                        0.25 + p * 0.75,
+                        0.75 + p * 0.25,
+                        1.0
+                    );
+                    for (let k = 0; k < m.flashMaterials.length; k++) {
+                        m.flashMaterials[k].emissive.copy(glowColor);
+                        m.flashMaterials[k].emissiveIntensity = p * p * 3.8;
+                    }
+                    if (m.finMat) {
+                        m.finMat.emissive.setHex(0xffffff);
+                        m.finMat.emissiveIntensity = 2.0 + p * 6.0;
+                    }
+                    if (m.mouthCore) {
+                        m.mouthCore.scale.setScalar(1.0 + p * 3.2);
+                    }
+
+                    // Expanding golden-cyan light rays bursting out of Godzilla!
+                    dg.raysGroup.rotation.y += dt * (0.8 + p * 2.4);
+                    dg.raysGroup.children.forEach((ray, idx) => {
+                        const s = 0.4 + p * 1.45;
+                        ray.scale.set(0.45 + p * 0.9, s, 0.45 + p * 0.9);
+                        dg.rayMats[idx].opacity = Math.min(0.85, p * 0.95);
+                    });
+                    dg.glowLight.intensity = p * p * 14.0;
+
+                    // Escalating shockwave pulses while overcharging
+                    dg.pulseTimer -= dt;
+                    if (dg.pulseTimer <= 0) {
+                        dg.pulseTimer = Math.max(0.18, 0.52 - p * 0.32);
+                        spawnKaijuRing(dg.basePos, p > 0.6 ? 0xffffff : 0x55f6ff, 14 + p * 18, 0.5, 2 + Math.random() * 14);
+                        if (callbacks && callbacks.onKaijuImpact) {
+                            callbacks.onKaijuImpact(
+                                dg.basePos.clone().add(new THREE.Vector3(0, 10, 0)),
+                                p > 0.5 ? 0xfff3b0 : 0x55f6ff,
+                                0.15 + p * 0.35,
+                                60
+                            );
+                        }
+                    }
+
+                    // 3. SHATTER MOMENT!!
+                    if (dg.timer >= dg.shatterTime) {
+                        dg.shattered = true;
+                        scene.remove(m.root);
+                        scene.remove(dg.raysGroup);
+                        dg.rayMats.forEach((rm) => rm.dispose());
+                        dg.glowLight.intensity = 18;
+
+                        if (activeBoss === dg.z) activeBoss = null;
+
+                        GameAudio.playGodzillaShatter();
+                        spawnGodzillaShatterFragments(dg.basePos, m.root.rotation.y);
+
+                        // Triple colossal shatter shockwaves!
+                        spawnKaijuRing(dg.basePos, 0xffffff, 44, 1.1, 1.5);
+                        spawnKaijuRing(dg.basePos, 0x55f6ff, 38, 1.0, 5.5);
+                        spawnKaijuRing(dg.basePos, 0xffd166, 32, 0.9, 10.5);
+
+                        const centerBoom = dg.basePos.clone().add(new THREE.Vector3(0, 11, 0));
+                        if (callbacks && callbacks.onGodzillaShatter) {
+                            callbacks.onGodzillaShatter(dg.z, dg.sourceType, centerBoom);
+                        }
+                    }
+                } else {
+                    // Fade blinding explosion light while fragments rain across the Colosseum
+                    dg.glowLight.intensity = Math.max(0, dg.glowLight.intensity - dt * 16);
+                    if (dg.timer >= dg.finishTime) {
+                        scene.remove(dg.glowLight);
+                        dyingGodzilla = null;
+                    }
+                }
+            }
+
+            // Update 3D Shatter Fragments tumbling & bouncing across the Colosseum!
+            for (let i = shatterFragments.length - 1; i >= 0; i--) {
+                const f = shatterFragments[i];
+                f.age += dt;
+                if (f.age >= f.maxAge) {
+                    scene.remove(f.mesh);
+                    f.mat.dispose();
+                    shatterFragments.splice(i, 1);
+                    continue;
+                }
+                f.vel.y -= 22 * dt;
+                f.mesh.position.addScaledVector(f.vel, dt);
+                f.mesh.rotation.x += f.rotVel.x * dt;
+                f.mesh.rotation.y += f.rotVel.y * dt;
+                f.mesh.rotation.z += f.rotVel.z * dt;
+
+                // Bounce off Colosseum sand floor!
+                if (f.mesh.position.y < 0.5) {
+                    f.mesh.position.y = 0.5;
+                    f.vel.y = Math.abs(f.vel.y) * 0.42;
+                    f.vel.x *= 0.72;
+                    f.vel.z *= 0.72;
+                    f.rotVel.multiplyScalar(0.75);
+                }
+
+                // Dissolve smoothly at end of lifetime
+                const lifeLeft = 1 - f.age / f.maxAge;
+                if (lifeLeft < 0.4) {
+                    const fade = lifeLeft / 0.4;
+                    f.mat.opacity = fade;
+                    f.mesh.scale.multiplyScalar(1 - dt * 1.1);
+                }
+            }
+
             // Update Kaiju Attack Shockwave Rings
             for (let i = kaijuRings.length - 1; i >= 0; i--) {
                 const r = kaijuRings[i];
@@ -1560,10 +1837,22 @@ window.ZombieSystem = (function () {
                 scene.remove(kaijuRings[i].mesh);
                 kaijuRings[i].mesh.material.dispose();
             }
+            for (let i = 0; i < shatterFragments.length; i++) {
+                scene.remove(shatterFragments[i].mesh);
+                shatterFragments[i].mat.dispose();
+            }
+            if (dyingGodzilla) {
+                scene.remove(dyingGodzilla.z.meshParts.root);
+                scene.remove(dyingGodzilla.raysGroup);
+                dyingGodzilla.rayMats.forEach((rm) => rm.dispose());
+                scene.remove(dyingGodzilla.glowLight);
+                dyingGodzilla = null;
+            }
             zombies.length = 0;
             hitBoxes.length = 0;
             kaijuProjectiles.length = 0;
             kaijuRings.length = 0;
+            shatterFragments.length = 0;
             toSpawnQueue = [];
             wave = 0;
             waveActive = false;

@@ -628,6 +628,104 @@ window.GameAudio = (function () {
         osc2.stop(now + 0.27);
     }
 
+    function playGodzillaDeathCharge() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+
+        // Rising radiant energy overload + trembling bass hum (2.4s buildup!)
+        const rise = c.createOscillator();
+        const riseGain = c.createGain();
+        rise.type = 'sawtooth';
+        rise.frequency.setValueAtTime(110, now);
+        rise.frequency.exponentialRampToValueAtTime(880, now + 2.35);
+        const f = c.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.setValueAtTime(260, now);
+        f.frequency.exponentialRampToValueAtTime(2400, now + 2.35);
+        f.Q.value = 2.4;
+
+        riseGain.gain.setValueAtTime(0.02, now);
+        riseGain.gain.linearRampToValueAtTime(0.38, now + 2.25);
+        riseGain.gain.exponentialRampToValueAtTime(0.001, now + 2.45);
+
+        rise.connect(f);
+        f.connect(riseGain);
+        riseGain.connect(masterGain);
+        rise.start(now);
+        rise.stop(now + 2.5);
+
+        // Deep trembling kaiju rumble
+        const sub = c.createOscillator();
+        const subGain = c.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(55, now);
+        sub.frequency.linearRampToValueAtTime(95, now + 2.35);
+        subGain.gain.setValueAtTime(0.32, now);
+        subGain.gain.linearRampToValueAtTime(0.55, now + 2.2);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 2.45);
+        sub.connect(subGain);
+        subGain.connect(masterGain);
+        sub.start(now);
+        sub.stop(now + 2.5);
+    }
+
+    function playGodzillaShatter() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+
+        // Colossal explosion boom
+        const boom = c.createOscillator();
+        const boomGain = c.createGain();
+        boom.type = 'sine';
+        boom.frequency.setValueAtTime(120, now);
+        boom.frequency.exponentialRampToValueAtTime(22, now + 1.1);
+        boomGain.gain.setValueAtTime(0.7, now);
+        boomGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+        boom.connect(boomGain);
+        boomGain.connect(masterGain);
+        boom.start(now);
+        boom.stop(now + 1.25);
+
+        // Crystalline shattering explosion noise burst
+        const dur = 1.0;
+        const bufSize = Math.floor(c.sampleRate * dur);
+        const buf = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+            const t = i / bufSize;
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-t * 3.2);
+        }
+        const noise = c.createBufferSource();
+        noise.buffer = buf;
+        const nf = c.createBiquadFilter();
+        nf.type = 'highpass';
+        nf.frequency.setValueAtTime(420, now);
+        const ng = c.createGain();
+        ng.gain.value = 0.55;
+        noise.connect(nf);
+        nf.connect(ng);
+        ng.connect(masterGain);
+        noise.start(now);
+
+        // Shimmering crystal shatter chimes raining down
+        [1320, 1760, 2093, 2637, 1568, 2349].forEach((freq, idx) => {
+            const t = now + 0.04 + idx * 0.065;
+            const osc = c.createOscillator();
+            const g = c.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t);
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.65, t + 0.45);
+            g.gain.setValueAtTime(0.18, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+            osc.connect(g);
+            g.connect(masterGain);
+            osc.start(t);
+            osc.stop(t + 0.5);
+        });
+    }
+
     return {
         ensureContext,
         setMuted,
@@ -651,6 +749,8 @@ window.GameAudio = (function () {
         playGodzillaTailWhip,
         playPlasmaFireball,
         playDeflect,
+        playGodzillaDeathCharge,
+        playGodzillaShatter,
         playVictoryFanfare
     };
 })();

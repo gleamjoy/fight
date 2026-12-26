@@ -41,6 +41,7 @@
     const elHpText = document.getElementById('hp-text');
     const elFlightBadge = document.getElementById('flight-badge');
     const elDamageVignette = document.getElementById('damage-vignette');
+    const elFlashOverlay = document.getElementById('flash-overlay');
     const elWaveBanner = document.getElementById('wave-banner');
     const elWaveBannerTitle = document.getElementById('wave-banner-title');
     const elWaveBannerSub = document.getElementById('wave-banner-sub');
@@ -153,6 +154,7 @@
     let massLiftFlashTimer = 0;
     let victoryReturnTimer = 0;
     let bossAlertTimer = 0;
+    let screenFlashAlpha = 0;
 
     try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -241,6 +243,33 @@
         },
         onBossSpawn(bossObj) {
             player.screenShake = Math.max(player.screenShake, bossObj && bossObj.type === 'godzilla' ? 0.9 : 0.45);
+        },
+        onGodzillaDying() {
+            player.screenShake = Math.max(player.screenShake, 0.75);
+            showWaveBanner(
+                '고질라 붕괴 시작!',
+                '거대한 몸이 멈추고 눈부신 빛을 내뿜으며 부서지려 합니다!',
+                2.3
+            );
+            if (elBossAttackAlert) {
+                elBossAttackAlert.textContent = '✨ 고질라 과부하! 빛이 폭주합니다!';
+                elBossAttackAlert.classList.add('show', 'phase2');
+                bossAlertTimer = 2.4;
+            }
+        },
+        onGodzillaShatter(z, sourceType, centerBoom) {
+            screenFlashAlpha = 0.92;
+            player.screenShake = Math.max(player.screenShake, 1.35);
+            totalKills++;
+            magicSlamKills++;
+            score += z.score;
+            elScore.textContent = score.toLocaleString();
+            pushKillFeed(`✨ 최종 보스 고질라 산산조각 격파! (+${z.score.toLocaleString()})`, 'katana');
+            if (magicSys) {
+                magicSys.spawnParticles(centerBoom, 0xffffff, 55, 22, 1.3);
+                magicSys.spawnParticles(centerBoom, 0x55f6ff, 45, 18, 1.2);
+                magicSys.spawnParticles(centerBoom, 0xffd166, 35, 16, 1.1);
+            }
         },
         onKaijuAttack(type, label, pos, shakeAmt) {
             player.screenShake = Math.max(player.screenShake, shakeAmt || 0.35);
@@ -1151,6 +1180,16 @@
         if (bannerTimer > 0) {
             bannerTimer -= dt;
             if (bannerTimer <= 0) elWaveBanner.classList.remove('show');
+        }
+
+        // Radiant Shatter Screen Flash fade
+        if (elFlashOverlay) {
+            if (screenFlashAlpha > 0) {
+                screenFlashAlpha = Math.max(0, screenFlashAlpha - dt * 1.15);
+                elFlashOverlay.style.opacity = screenFlashAlpha.toFixed(2);
+            } else {
+                elFlashOverlay.style.opacity = '0';
+            }
         }
 
         // Damage vignette fade
