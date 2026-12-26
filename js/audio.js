@@ -516,6 +516,91 @@ window.GameAudio = (function () {
         });
     }
 
+    function playGodzillaStomp() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(95, now);
+        osc.frequency.exponentialRampToValueAtTime(24, now + 0.55);
+        gain.gain.setValueAtTime(0.65, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.65);
+
+        const bufSize = Math.floor(c.sampleRate * 0.35);
+        const buf = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.35));
+        }
+        const noise = c.createBufferSource();
+        noise.buffer = buf;
+        const nf = c.createBiquadFilter();
+        nf.type = 'lowpass';
+        nf.frequency.value = 340;
+        const ng = c.createGain();
+        ng.gain.value = 0.48;
+        noise.connect(nf);
+        nf.connect(ng);
+        ng.connect(masterGain);
+        noise.start(now);
+    }
+
+    function playGodzillaTailWhip() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const dur = 0.45;
+        const bufSize = Math.floor(c.sampleRate * dur);
+        const buf = c.createBuffer(1, bufSize, c.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+            const t = i / bufSize;
+            data[i] = (Math.random() * 2 - 1) * Math.sin(t * Math.PI);
+        }
+        const noise = c.createBufferSource();
+        noise.buffer = buf;
+        const f = c.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.setValueAtTime(220, now);
+        f.frequency.exponentialRampToValueAtTime(920, now + dur * 0.45);
+        f.frequency.exponentialRampToValueAtTime(160, now + dur);
+        f.Q.value = 1.4;
+        const g = c.createGain();
+        g.gain.value = 0.52;
+        noise.connect(f);
+        f.connect(g);
+        g.connect(masterGain);
+        noise.start(now);
+    }
+
+    function playPlasmaFireball() {
+        const c = ensureContext();
+        if (!c) return;
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(480, now);
+        osc.frequency.exponentialRampToValueAtTime(90, now + 0.32);
+        const f = c.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.setValueAtTime(1400, now);
+        f.frequency.exponentialRampToValueAtTime(240, now + 0.32);
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+        osc.connect(f);
+        f.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.36);
+    }
+
     return {
         ensureContext,
         setMuted,
@@ -535,6 +620,9 @@ window.GameAudio = (function () {
         playWaveClear,
         playGodzillaRoar,
         playAtomicBreath,
+        playGodzillaStomp,
+        playGodzillaTailWhip,
+        playPlasmaFireball,
         playVictoryFanfare
     };
 })();

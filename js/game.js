@@ -47,6 +47,7 @@
     const elBossBarWrap = document.getElementById('boss-bar-wrap');
     const elBossBarFill = document.getElementById('boss-bar-fill');
     const elBossBarText = document.getElementById('boss-bar-text');
+    const elBossAttackAlert = document.getElementById('boss-attack-alert');
     const elCrosshair = document.getElementById('crosshair');
     const elHitMarker = document.getElementById('hit-marker');
     const elTargetHint = document.getElementById('target-hint');
@@ -151,6 +152,7 @@
     let hitMarkerTimer = 0;
     let massLiftFlashTimer = 0;
     let victoryReturnTimer = 0;
+    let bossAlertTimer = 0;
 
     try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -239,6 +241,35 @@
         },
         onBossSpawn(bossObj) {
             player.screenShake = Math.max(player.screenShake, bossObj && bossObj.type === 'godzilla' ? 0.9 : 0.45);
+        },
+        onKaijuAttack(type, label, pos, shakeAmt) {
+            player.screenShake = Math.max(player.screenShake, shakeAmt || 0.35);
+            if (elBossAttackAlert) {
+                elBossAttackAlert.textContent = label;
+                elBossAttackAlert.classList.add('show');
+                elBossAttackAlert.classList.toggle('phase2', type === 'phase2');
+                bossAlertTimer = type === 'phase2' ? 3.5 : 2.1;
+            }
+            if (type === 'phase2') {
+                showWaveBanner('고질라 각성! (PHASE 2)', '등지느러미가 보랏빛으로 폭주하며 공격이 거세집니다!', 3.2);
+            }
+        },
+        onKaijuImpact(pos, colorHex, shakeAmt, shockRadius) {
+            if (magicSys) {
+                magicSys.spawnParticles(pos, colorHex || 0x38e8ff, 18, 11, 0.55);
+            }
+            const dist = player.pos.distanceTo(pos);
+            if (dist < (shockRadius || 12)) {
+                const factor = 1 - dist / (shockRadius || 12);
+                player.screenShake = Math.max(player.screenShake, (shakeAmt || 0.5) * (0.4 + factor * 0.8));
+                // Thrilling Kaiju knockback shockwave (player stays 100% invincible!)
+                const pushX = player.pos.x - pos.x;
+                const pushZ = player.pos.z - pos.z;
+                const hDist = Math.hypot(pushX, pushZ) || 1;
+                const pushAmt = factor * 2.2;
+                player.pos.x += (pushX / hDist) * pushAmt;
+                player.pos.z += (pushZ / hDist) * pushAmt;
+            }
         },
         onZombieKilled(z, sourceType, deathPos) {
             totalKills++;
@@ -1075,11 +1106,21 @@
         if (boss && boss.alive) {
             elBossBarWrap.classList.add('show');
             elBossBarWrap.classList.toggle('godzilla', boss.type === 'godzilla');
+            elBossBarWrap.classList.toggle('phase2', boss.type === 'godzilla' && boss.kaijuPhase >= 2);
             const pct = Math.max(0, (boss.hp / boss.maxHp) * 100);
             elBossBarFill.style.width = `${pct}%`;
-            elBossBarText.textContent = `${boss.name} (${Math.ceil(boss.hp).toLocaleString()} / ${boss.maxHp.toLocaleString()})`;
+            const phaseTag = (boss.type === 'godzilla' && boss.kaijuPhase >= 2) ? ' [각성 PHASE 2]' : '';
+            elBossBarText.textContent = `${boss.name}${phaseTag} (${Math.ceil(boss.hp).toLocaleString()} / ${boss.maxHp.toLocaleString()})`;
         } else {
-            elBossBarWrap.classList.remove('show', 'godzilla');
+            elBossBarWrap.classList.remove('show', 'godzilla', 'phase2');
+            if (elBossAttackAlert) elBossAttackAlert.classList.remove('show', 'phase2');
+        }
+
+        if (bossAlertTimer > 0) {
+            bossAlertTimer -= dt;
+            if (bossAlertTimer <= 0 && elBossAttackAlert) {
+                elBossAttackAlert.classList.remove('show', 'phase2');
+            }
         }
 
         // Combo decay

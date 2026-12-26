@@ -190,6 +190,47 @@ html, body {
     box-shadow: 0 0 16px rgba(56, 232, 255, 0.85);
 }
 
+.boss-bar-wrap.godzilla.phase2 {
+    border-color: rgba(232, 121, 249, 0.95);
+    box-shadow: 0 0 28px rgba(232, 121, 249, 0.6);
+}
+
+.boss-bar-wrap.godzilla.phase2 .boss-bar-text {
+    color: #f5a3ff;
+}
+
+.boss-bar-wrap.godzilla.phase2 .boss-bar-fill {
+    background: linear-gradient(90deg, #9333ea, #e879f9, #38e8ff);
+}
+
+.boss-attack-alert {
+    padding: 5px 16px;
+    border-radius: 999px;
+    background: rgba(14, 22, 40, 0.86);
+    border: 1px solid rgba(56, 232, 255, 0.8);
+    color: #9bf6ff;
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    box-shadow: 0 0 18px rgba(56, 232, 255, 0.45);
+    opacity: 0;
+    transform: translateY(-6px);
+    transition: all 0.18s ease;
+    pointer-events: none;
+}
+
+.boss-attack-alert.show {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.boss-attack-alert.phase2 {
+    background: rgba(58, 12, 74, 0.9);
+    border-color: #f0abfc;
+    color: #fae8ff;
+    box-shadow: 0 0 22px rgba(232, 121, 249, 0.7);
+}
+
 .boss-bar-text {
     font-size: 13px;
     font-weight: 800;

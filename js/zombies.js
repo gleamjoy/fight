@@ -70,15 +70,15 @@ window.ZombieSystem = (function () {
         },
         godzilla: {
             name: '최종 보스 · 고질라',
-            hp: 4500,
-            speed: 4.2,
+            hp: 22000, // Ultra-tanky Kaiju Raid Boss HP!
+            speed: 4.6,
             damage: 45,
-            attackCooldown: 1.8,
+            attackCooldown: 1.6,
             scale: 1.0, // Built natively at COLOSSAL 22m kaiju scale!
             radius: 5.2,
             height: 22.0,
-            mass: 4.2,
-            score: 10000,
+            mass: 4.8,
+            score: 15000,
             skinColor: 0x222c29,
             shirtColor: 0x1a2220,
             pantsColor: 0x141a18,
@@ -607,7 +607,75 @@ window.ZombieSystem = (function () {
     function createManager(scene, world, callbacks) {
         const zombies = [];
         const hitBoxes = []; // Flat list of hitBox meshes for fast Three.js Raycaster
+        const kaijuProjectiles = []; // Godzilla Atomic Plasma Fireballs & Attack Shockwaves!
+        const kaijuRings = [];       // Expanding seismic & tail-whip attack rings
         let nextId = 1;
+
+        const fireballGeo = new THREE.SphereGeometry(1.15, 12, 10);
+        const kaijuRingGeo = new THREE.RingGeometry(0.75, 1.0, 36);
+        kaijuRingGeo.rotateX(-Math.PI / 2);
+
+        function spawnKaijuRing(pos, colorHex, maxScale, duration, yOffset) {
+            const mesh = new THREE.Mesh(
+                kaijuRingGeo,
+                new THREE.MeshBasicMaterial({
+                    color: colorHex,
+                    transparent: true,
+                    opacity: 0.92,
+                    side: THREE.DoubleSide,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                })
+            );
+            mesh.position.set(pos.x, yOffset !== undefined ? yOffset : 0.25, pos.z);
+            scene.add(mesh);
+            kaijuRings.push({ mesh, age: 0, duration, maxScale });
+        }
+
+        function spawnPlasmaFireball(origin, targetPos, isPhase2) {
+            const color = isPhase2 ? 0xd946ef : 0x38e8ff;
+            const group = new THREE.Group();
+            const core = new THREE.Mesh(
+                fireballGeo,
+                new THREE.MeshBasicMaterial({ color: 0xffffff })
+            );
+            core.scale.setScalar(0.62);
+            const shell = new THREE.Mesh(
+                fireballGeo,
+                new THREE.MeshBasicMaterial({
+                    color,
+                    transparent: true,
+                    opacity: 0.78,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                })
+            );
+            group.add(core);
+            group.add(shell);
+            group.position.copy(origin);
+            scene.add(group);
+
+            // Launch in a dramatic parabolic arc toward target!
+            const toTarget = targetPos.clone().sub(origin);
+            const flightTime = 1.25 + Math.random() * 0.45;
+            const gravity = 16;
+            const vel = new THREE.Vector3(
+                toTarget.x / flightTime,
+                (toTarget.y + 0.5 * gravity * flightTime * flightTime) / flightTime,
+                toTarget.z / flightTime
+            );
+
+            kaijuProjectiles.push({
+                mesh: group,
+                mats: [core.material, shell.material],
+                pos: origin.clone(),
+                vel,
+                gravity,
+                color,
+                age: 0,
+                maxAge: 3.5
+            });
+        }
 
         // Wave state
         let wave = 0;
@@ -690,8 +758,13 @@ window.ZombieSystem = (function () {
                 damage: cfg.damage,
                 attackCooldown: cfg.attackCooldown,
                 attackTimer: 0,
-                breathTimer: 4.5,
-                breathActiveTimer: 0,
+                kaijuPhase: 1,
+                kaijuState: 'idle', // 'idle' | 'charge_breath' | 'breath' | 'stomp' | 'tail_whip' | 'meteors'
+                kaijuActionTimer: 2.8,
+                kaijuSubTimer: 0,
+                kaijuAttackIndex: 0,
+                kaijuSpinStartYaw: 0,
+                breathSparkTimer: 0,
                 radius: cfg.radius,
                 height: cfg.height,
                 mass: cfg.mass,
@@ -731,9 +804,34 @@ window.ZombieSystem = (function () {
 
         function damageZombie(z, amount, sourceType, hitPoint) {
             if (!z || !z.alive) return false;
-            z.hp -= amount;
-            z.hitFlashTimer = 0.11;
+
+            // Godzilla Armored Kaiju Scales: heavy damage resistance so his HP drains slowly & dramatically!
+            let finalDmg = amount;
+            if (z.type === 'godzilla') {
+                finalDmg = amount * 0.45;
+                // Cap massive single slam bursts so Godzilla cannot be one-shot!
+                if (sourceType === 'throw' || sourceType === 'fall' || sourceType === 'wall_slam' || sourceType === 'slam_aoe') {
+                    finalDmg = Math.min(finalDmg, 680);
+                }
+            }
+
+            z.hp -= finalDmg;
+            z.hitFlashTimer = 0.09;
             updateHpSprite(z.meshParts.hpBar, z.hp / z.maxHp);
+
+            // Trigger Godzilla Phase 2 Enrage at 50% HP!
+            if (z.type === 'godzilla' && z.kaijuPhase === 1 && z.hp > 0 && z.hp <= z.maxHp * 0.5) {
+                z.kaijuPhase = 2;
+                z.speed = 5.6;
+                z.meshParts.finMat.color.setHex(0x9333ea);
+                z.meshParts.finMat.emissive.setHex(0xe879f9);
+                GameAudio.playGodzillaRoar();
+                spawnKaijuRing(z.pos, 0xe879f9, 34, 0.9, 1.0);
+                spawnKaijuRing(z.pos, 0x38e8ff, 26, 0.75, 2.0);
+                if (callbacks && callbacks.onKaijuAttack) {
+                    callbacks.onKaijuAttack('phase2', '🔥 고질라 각성! (PHASE 2 — 방사능 폭주!)', z.pos.clone(), 0.95);
+                }
+            }
 
             if (z.hp <= 0) {
                 killZombie(z, sourceType, hitPoint);
@@ -870,41 +968,173 @@ window.ZombieSystem = (function () {
 
                 // Telekinesis aura animation
                 m.auraGroup.visible = z.isHeld;
-                // Godzilla Kaiju special animations (tail sway, glowing dorsal fins, Atomic Breath!)
+                // Godzilla Kaiju special attacks & animations (4 distinct attacks + Phase 2!)
                 if (z.type === 'godzilla' && m.tailPivot) {
-                    m.tailPivot.rotation.y = Math.sin(elapsed * 2.1) * 0.34;
+                    const isP2 = z.kaijuPhase >= 2;
+                    const breathColor = isP2 ? 0xe879f9 : 0x38e8ff;
+                    m.breathBeam.material.color.setHex(breathColor);
+                    m.mouthCore.material.color.setHex(breathColor);
+
                     if (z.isHeld || z.isAirborne) {
                         m.breathBeam.visible = false;
                         m.mouthCore.visible = false;
-                        m.jawPivot.rotation.x = 0.55; // Roaring while lifted!
+                        m.jawPivot.rotation.x = 0.55;
+                        m.tailPivot.rotation.y = Math.sin(elapsed * 7.5) * 0.55;
+                        z.kaijuState = 'idle';
                     } else {
-                        z.breathTimer -= dt;
-                        if (z.breathActiveTimer > 0) {
-                            z.breathActiveTimer -= dt;
-                            m.jawPivot.rotation.x = 0.62;
-                            m.mouthCore.visible = true;
-                            m.finMat.emissiveIntensity = 2.4 + Math.sin(elapsed * 28) * 0.7;
+                        m.tailPivot.rotation.y = Math.sin(elapsed * (isP2 ? 3.2 : 2.1)) * 0.36;
+                        z.kaijuActionTimer -= dt;
 
-                            // Aim blazing blue Atomic Breath toward the player!
-                            m.breathBeam.visible = true;
-                            const mouthLocal = new THREE.Vector3(0, 18.6, 5.8);
-                            m.breathBeam.position.copy(mouthLocal);
-                            const targetLocal = m.root.worldToLocal(playerPos.clone());
-                            targetLocal.y = Math.max(0.5, targetLocal.y - 0.3);
-                            const bLen = Math.max(6, mouthLocal.distanceTo(targetLocal));
-                            m.breathBeam.lookAt(m.root.localToWorld(targetLocal.clone()));
-                            const pulse = 1 + Math.sin(elapsed * 35) * 0.25;
-                            m.breathBeam.scale.set(pulse, pulse, bLen);
-                        } else {
+                        if (z.kaijuState === 'idle') {
                             m.breathBeam.visible = false;
                             m.mouthCore.visible = false;
                             m.jawPivot.rotation.x = 0.12 + Math.sin(elapsed * 2.5) * 0.08;
-                            m.finMat.emissiveIntensity = 0.75 + Math.sin(elapsed * 4) * 0.25;
+                            m.finMat.emissiveIntensity = (isP2 ? 1.5 : 0.85) + Math.sin(elapsed * 5) * 0.3;
 
-                            if (z.breathTimer <= 0) {
-                                z.breathTimer = 5.5;
-                                z.breathActiveTimer = 1.9;
+                            if (z.kaijuActionTimer <= 0) {
+                                // Cycle through 4 epic Kaiju attacks!
+                                const pattern = ['charge_breath', 'stomp', 'meteors', 'tail_whip'];
+                                const nextAtk = pattern[z.kaijuAttackIndex % pattern.length];
+                                z.kaijuAttackIndex++;
+                                z.kaijuState = nextAtk;
+
+                                if (nextAtk === 'charge_breath') {
+                                    z.kaijuActionTimer = isP2 ? 0.65 : 0.9;
+                                    GameAudio.playGodzillaRoar();
+                                    if (callbacks && callbacks.onKaijuAttack) {
+                                        callbacks.onKaijuAttack('charge', '⚡ 고질라가 방사열선을 충전합니다!', z.pos.clone(), 0.35);
+                                    }
+                                } else if (nextAtk === 'stomp') {
+                                    z.kaijuActionTimer = 1.1;
+                                    z.kaijuSubTimer = 0.45;
+                                    if (callbacks && callbacks.onKaijuAttack) {
+                                        callbacks.onKaijuAttack('stomp_windup', '💥 고질라 대지 강타 지진!', z.pos.clone(), 0.25);
+                                    }
+                                } else if (nextAtk === 'tail_whip') {
+                                    z.kaijuActionTimer = 1.05;
+                                    z.kaijuSpinStartYaw = m.root.rotation.y;
+                                    z.kaijuSubTimer = 0.35;
+                                    GameAudio.playGodzillaTailWhip();
+                                    if (callbacks && callbacks.onKaijuAttack) {
+                                        callbacks.onKaijuAttack('tail_whip', '🌀 고질라 거대 꼬리 휩쓸기!', z.pos.clone(), 0.45);
+                                    }
+                                } else if (nextAtk === 'meteors') {
+                                    z.kaijuActionTimer = 1.65;
+                                    z.kaijuSubTimer = 0.05;
+                                    GameAudio.playGodzillaRoar();
+                                    if (callbacks && callbacks.onKaijuAttack) {
+                                        callbacks.onKaijuAttack('meteors', '☄️ 고질라 방사능 유성탄 폭격!', z.pos.clone(), 0.4);
+                                    }
+                                }
+                            }
+                        } else if (z.kaijuState === 'charge_breath') {
+                            // Charging dorsal fins & mouth orb intensely!
+                            m.jawPivot.rotation.x = 0.5;
+                            m.mouthCore.visible = true;
+                            m.mouthCore.scale.setScalar(0.8 + Math.sin(elapsed * 32) * 0.45);
+                            m.finMat.emissiveIntensity = 3.2 + Math.sin(elapsed * 36) * 0.9;
+                            if (z.kaijuActionTimer <= 0) {
+                                z.kaijuState = 'breath';
+                                z.kaijuActionTimer = isP2 ? 2.6 : 2.1;
                                 GameAudio.playAtomicBreath();
+                                if (callbacks && callbacks.onKaijuAttack) {
+                                    callbacks.onKaijuAttack('breath', '⚡ 고질라 청색 방사열선 발사!', z.pos.clone(), 0.55);
+                                }
+                            }
+                        } else if (z.kaijuState === 'breath') {
+                            // Blazing sweeping Atomic Breath beam!
+                            m.jawPivot.rotation.x = 0.68;
+                            m.mouthCore.visible = true;
+                            m.finMat.emissiveIntensity = 3.0 + Math.sin(elapsed * 28) * 0.7;
+                            m.breathBeam.visible = true;
+
+                            const mouthLocal = new THREE.Vector3(0, 18.6, 5.8);
+                            m.breathBeam.position.copy(mouthLocal);
+                            const sweepOffset = Math.sin(elapsed * 3.4) * 5.5;
+                            const aimWorld = playerPos.clone().add(new THREE.Vector3(sweepOffset, -0.4, Math.cos(elapsed * 3.4) * 3.5));
+                            const mouthWorld = m.root.localToWorld(mouthLocal.clone());
+                            const bLen = Math.max(8, mouthWorld.distanceTo(aimWorld) + 6);
+                            m.breathBeam.lookAt(aimWorld);
+                            const pulse = 1.15 + Math.sin(elapsed * 42) * 0.3;
+                            m.breathBeam.scale.set(pulse, pulse, bLen);
+
+                            z.breathSparkTimer -= dt;
+                            if (z.breathSparkTimer <= 0) {
+                                z.breathSparkTimer = 0.14;
+                                spawnKaijuRing(new THREE.Vector3(aimWorld.x, 0.2, aimWorld.z), breathColor, 5.5, 0.35, 0.25);
+                                if (callbacks && callbacks.onKaijuImpact) {
+                                    callbacks.onKaijuImpact(aimWorld, breathColor, 0.35, 7.5);
+                                }
+                            }
+
+                            if (z.kaijuActionTimer <= 0) {
+                                m.breathBeam.visible = false;
+                                m.mouthCore.visible = false;
+                                z.kaijuState = 'idle';
+                                z.kaijuActionTimer = isP2 ? 2.0 : 3.0;
+                            }
+                        } else if (z.kaijuState === 'stomp') {
+                            // Seismic Stomp Shockwave!
+                            if (z.kaijuSubTimer > 0) {
+                                z.kaijuSubTimer -= dt;
+                                m.leftLegPivot.rotation.x = -0.65;
+                                if (z.kaijuSubTimer <= 0) {
+                                    m.leftLegPivot.rotation.x = 0;
+                                    GameAudio.playGodzillaStomp();
+                                    spawnKaijuRing(z.pos, 0xff9f1c, 36, 0.95, 0.3);
+                                    spawnKaijuRing(z.pos, breathColor, 26, 0.78, 0.6);
+                                    spawnKaijuRing(z.pos, 0xffd166, 18, 0.62, 0.9);
+                                    if (callbacks && callbacks.onKaijuImpact) {
+                                        callbacks.onKaijuImpact(z.pos.clone(), 0xff9f1c, 0.9, 26);
+                                    }
+                                }
+                            }
+                            if (z.kaijuActionTimer <= 0) {
+                                z.kaijuState = 'idle';
+                                z.kaijuActionTimer = isP2 ? 1.9 : 2.8;
+                            }
+                        } else if (z.kaijuState === 'tail_whip') {
+                            // 360-degree Colossal Tail Whip Spin!
+                            const progress = Math.max(0, Math.min(1, 1 - z.kaijuActionTimer / 1.05));
+                            m.root.rotation.y = z.kaijuSpinStartYaw + progress * Math.PI * 2;
+                            m.tailPivot.rotation.y = Math.sin(progress * Math.PI) * 0.85;
+                            if (z.kaijuSubTimer > 0) {
+                                z.kaijuSubTimer -= dt;
+                                if (z.kaijuSubTimer <= 0) {
+                                    spawnKaijuRing(z.pos, 0x45f5ff, 28, 0.65, 3.2);
+                                    spawnKaijuRing(z.pos, 0xffd166, 22, 0.55, 1.5);
+                                    if (callbacks && callbacks.onKaijuImpact) {
+                                        callbacks.onKaijuImpact(z.pos.clone(), 0x45f5ff, 0.75, 22);
+                                    }
+                                }
+                            }
+                            if (z.kaijuActionTimer <= 0) {
+                                z.kaijuState = 'idle';
+                                z.kaijuActionTimer = isP2 ? 1.8 : 2.8;
+                            }
+                        } else if (z.kaijuState === 'meteors') {
+                            // Launch volley of Atomic Plasma Fireballs across the Colosseum & toward player!
+                            m.jawPivot.rotation.x = 0.6;
+                            m.mouthCore.visible = true;
+                            m.finMat.emissiveIntensity = 2.8;
+                            z.kaijuSubTimer -= dt;
+                            if (z.kaijuSubTimer <= 0) {
+                                z.kaijuSubTimer = isP2 ? 0.22 : 0.3;
+                                GameAudio.playPlasmaFireball();
+                                const mouthWorld = m.root.localToWorld(new THREE.Vector3(0, 18.8, 5.8));
+                                const spreadX = (Math.random() - 0.5) * 14;
+                                const spreadZ = (Math.random() - 0.5) * 14;
+                                const target = new THREE.Vector3(
+                                    playerPos.x + spreadX,
+                                    Math.max(0.4, playerPos.y - 1.2),
+                                    playerPos.z + spreadZ
+                                );
+                                spawnPlasmaFireball(mouthWorld, target, isP2);
+                            }
+                            if (z.kaijuActionTimer <= 0) {
+                                m.mouthCore.visible = false;
+                                z.kaijuState = 'idle';
+                                z.kaijuActionTimer = isP2 ? 2.0 : 3.1;
                             }
                         }
                     }
@@ -916,41 +1146,173 @@ window.ZombieSystem = (function () {
                     m.ring2.rotation.y = elapsed * 3.1;
                 }
 
-                // Godzilla Kaiju special animations (tail sway, glowing dorsal fins, Atomic Breath!)
+                // Godzilla Kaiju special attacks & animations (4 distinct attacks + Phase 2!)
                 if (z.type === 'godzilla' && m.tailPivot) {
-                    m.tailPivot.rotation.y = Math.sin(elapsed * 2.1) * 0.34;
+                    const isP2 = z.kaijuPhase >= 2;
+                    const breathColor = isP2 ? 0xe879f9 : 0x38e8ff;
+                    m.breathBeam.material.color.setHex(breathColor);
+                    m.mouthCore.material.color.setHex(breathColor);
+
                     if (z.isHeld || z.isAirborne) {
                         m.breathBeam.visible = false;
                         m.mouthCore.visible = false;
-                        m.jawPivot.rotation.x = 0.55; // Roaring while lifted!
+                        m.jawPivot.rotation.x = 0.55;
+                        m.tailPivot.rotation.y = Math.sin(elapsed * 7.5) * 0.55;
+                        z.kaijuState = 'idle';
                     } else {
-                        z.breathTimer -= dt;
-                        if (z.breathActiveTimer > 0) {
-                            z.breathActiveTimer -= dt;
-                            m.jawPivot.rotation.x = 0.62;
-                            m.mouthCore.visible = true;
-                            m.finMat.emissiveIntensity = 2.4 + Math.sin(elapsed * 28) * 0.7;
+                        m.tailPivot.rotation.y = Math.sin(elapsed * (isP2 ? 3.2 : 2.1)) * 0.36;
+                        z.kaijuActionTimer -= dt;
 
-                            // Aim blazing blue Atomic Breath toward the player!
-                            m.breathBeam.visible = true;
-                            const mouthLocal = new THREE.Vector3(0, 18.6, 5.8);
-                            m.breathBeam.position.copy(mouthLocal);
-                            const targetLocal = m.root.worldToLocal(playerPos.clone());
-                            targetLocal.y = Math.max(0.5, targetLocal.y - 0.3);
-                            const bLen = Math.max(6, mouthLocal.distanceTo(targetLocal));
-                            m.breathBeam.lookAt(m.root.localToWorld(targetLocal.clone()));
-                            const pulse = 1 + Math.sin(elapsed * 35) * 0.25;
-                            m.breathBeam.scale.set(pulse, pulse, bLen);
-                        } else {
+                        if (z.kaijuState === 'idle') {
                             m.breathBeam.visible = false;
                             m.mouthCore.visible = false;
                             m.jawPivot.rotation.x = 0.12 + Math.sin(elapsed * 2.5) * 0.08;
-                            m.finMat.emissiveIntensity = 0.75 + Math.sin(elapsed * 4) * 0.25;
+                            m.finMat.emissiveIntensity = (isP2 ? 1.5 : 0.85) + Math.sin(elapsed * 5) * 0.3;
 
-                            if (z.breathTimer <= 0) {
-                                z.breathTimer = 5.5;
-                                z.breathActiveTimer = 1.9;
+                            if (z.kaijuActionTimer <= 0) {
+                                // Cycle through 4 epic Kaiju attacks!
+                                const pattern = ['charge_breath', 'stomp', 'meteors', 'tail_whip'];
+                                const nextAtk = pattern[z.kaijuAttackIndex % pattern.length];
+                                z.kaijuAttackIndex++;
+                                z.kaijuState = nextAtk;
+
+                                if (nextAtk === 'charge_breath') {
+                                    z.kaijuActionTimer = isP2 ? 0.65 : 0.9;
+                                    GameAudio.playGodzillaRoar();
+                                    if (callbacks && callbacks.onKaijuAttack) {
+                                        callbacks.onKaijuAttack('charge', '⚡ 고질라가 방사열선을 충전합니다!', z.pos.clone(), 0.35);
+                                    }
+                                } else if (nextAtk === 'stomp') {
+                                    z.kaijuActionTimer = 1.1;
+                                    z.kaijuSubTimer = 0.45;
+                                    if (callbacks && callbacks.onKaijuAttack) {
+                                        callbacks.onKaijuAttack('stomp_windup', '💥 고질라 대지 강타 지진!', z.pos.clone(), 0.25);
+                                    }
+                                } else if (nextAtk === 'tail_whip') {
+                                    z.kaijuActionTimer = 1.05;
+                                    z.kaijuSpinStartYaw = m.root.rotation.y;
+                                    z.kaijuSubTimer = 0.35;
+                                    GameAudio.playGodzillaTailWhip();
+                                    if (callbacks && callbacks.onKaijuAttack) {
+                                        callbacks.onKaijuAttack('tail_whip', '🌀 고질라 거대 꼬리 휩쓸기!', z.pos.clone(), 0.45);
+                                    }
+                                } else if (nextAtk === 'meteors') {
+                                    z.kaijuActionTimer = 1.65;
+                                    z.kaijuSubTimer = 0.05;
+                                    GameAudio.playGodzillaRoar();
+                                    if (callbacks && callbacks.onKaijuAttack) {
+                                        callbacks.onKaijuAttack('meteors', '☄️ 고질라 방사능 유성탄 폭격!', z.pos.clone(), 0.4);
+                                    }
+                                }
+                            }
+                        } else if (z.kaijuState === 'charge_breath') {
+                            // Charging dorsal fins & mouth orb intensely!
+                            m.jawPivot.rotation.x = 0.5;
+                            m.mouthCore.visible = true;
+                            m.mouthCore.scale.setScalar(0.8 + Math.sin(elapsed * 32) * 0.45);
+                            m.finMat.emissiveIntensity = 3.2 + Math.sin(elapsed * 36) * 0.9;
+                            if (z.kaijuActionTimer <= 0) {
+                                z.kaijuState = 'breath';
+                                z.kaijuActionTimer = isP2 ? 2.6 : 2.1;
                                 GameAudio.playAtomicBreath();
+                                if (callbacks && callbacks.onKaijuAttack) {
+                                    callbacks.onKaijuAttack('breath', '⚡ 고질라 청색 방사열선 발사!', z.pos.clone(), 0.55);
+                                }
+                            }
+                        } else if (z.kaijuState === 'breath') {
+                            // Blazing sweeping Atomic Breath beam!
+                            m.jawPivot.rotation.x = 0.68;
+                            m.mouthCore.visible = true;
+                            m.finMat.emissiveIntensity = 3.0 + Math.sin(elapsed * 28) * 0.7;
+                            m.breathBeam.visible = true;
+
+                            const mouthLocal = new THREE.Vector3(0, 18.6, 5.8);
+                            m.breathBeam.position.copy(mouthLocal);
+                            const sweepOffset = Math.sin(elapsed * 3.4) * 5.5;
+                            const aimWorld = playerPos.clone().add(new THREE.Vector3(sweepOffset, -0.4, Math.cos(elapsed * 3.4) * 3.5));
+                            const mouthWorld = m.root.localToWorld(mouthLocal.clone());
+                            const bLen = Math.max(8, mouthWorld.distanceTo(aimWorld) + 6);
+                            m.breathBeam.lookAt(aimWorld);
+                            const pulse = 1.15 + Math.sin(elapsed * 42) * 0.3;
+                            m.breathBeam.scale.set(pulse, pulse, bLen);
+
+                            z.breathSparkTimer -= dt;
+                            if (z.breathSparkTimer <= 0) {
+                                z.breathSparkTimer = 0.14;
+                                spawnKaijuRing(new THREE.Vector3(aimWorld.x, 0.2, aimWorld.z), breathColor, 5.5, 0.35, 0.25);
+                                if (callbacks && callbacks.onKaijuImpact) {
+                                    callbacks.onKaijuImpact(aimWorld, breathColor, 0.35, 7.5);
+                                }
+                            }
+
+                            if (z.kaijuActionTimer <= 0) {
+                                m.breathBeam.visible = false;
+                                m.mouthCore.visible = false;
+                                z.kaijuState = 'idle';
+                                z.kaijuActionTimer = isP2 ? 2.0 : 3.0;
+                            }
+                        } else if (z.kaijuState === 'stomp') {
+                            // Seismic Stomp Shockwave!
+                            if (z.kaijuSubTimer > 0) {
+                                z.kaijuSubTimer -= dt;
+                                m.leftLegPivot.rotation.x = -0.65;
+                                if (z.kaijuSubTimer <= 0) {
+                                    m.leftLegPivot.rotation.x = 0;
+                                    GameAudio.playGodzillaStomp();
+                                    spawnKaijuRing(z.pos, 0xff9f1c, 36, 0.95, 0.3);
+                                    spawnKaijuRing(z.pos, breathColor, 26, 0.78, 0.6);
+                                    spawnKaijuRing(z.pos, 0xffd166, 18, 0.62, 0.9);
+                                    if (callbacks && callbacks.onKaijuImpact) {
+                                        callbacks.onKaijuImpact(z.pos.clone(), 0xff9f1c, 0.9, 26);
+                                    }
+                                }
+                            }
+                            if (z.kaijuActionTimer <= 0) {
+                                z.kaijuState = 'idle';
+                                z.kaijuActionTimer = isP2 ? 1.9 : 2.8;
+                            }
+                        } else if (z.kaijuState === 'tail_whip') {
+                            // 360-degree Colossal Tail Whip Spin!
+                            const progress = Math.max(0, Math.min(1, 1 - z.kaijuActionTimer / 1.05));
+                            m.root.rotation.y = z.kaijuSpinStartYaw + progress * Math.PI * 2;
+                            m.tailPivot.rotation.y = Math.sin(progress * Math.PI) * 0.85;
+                            if (z.kaijuSubTimer > 0) {
+                                z.kaijuSubTimer -= dt;
+                                if (z.kaijuSubTimer <= 0) {
+                                    spawnKaijuRing(z.pos, 0x45f5ff, 28, 0.65, 3.2);
+                                    spawnKaijuRing(z.pos, 0xffd166, 22, 0.55, 1.5);
+                                    if (callbacks && callbacks.onKaijuImpact) {
+                                        callbacks.onKaijuImpact(z.pos.clone(), 0x45f5ff, 0.75, 22);
+                                    }
+                                }
+                            }
+                            if (z.kaijuActionTimer <= 0) {
+                                z.kaijuState = 'idle';
+                                z.kaijuActionTimer = isP2 ? 1.8 : 2.8;
+                            }
+                        } else if (z.kaijuState === 'meteors') {
+                            // Launch volley of Atomic Plasma Fireballs across the Colosseum & toward player!
+                            m.jawPivot.rotation.x = 0.6;
+                            m.mouthCore.visible = true;
+                            m.finMat.emissiveIntensity = 2.8;
+                            z.kaijuSubTimer -= dt;
+                            if (z.kaijuSubTimer <= 0) {
+                                z.kaijuSubTimer = isP2 ? 0.22 : 0.3;
+                                GameAudio.playPlasmaFireball();
+                                const mouthWorld = m.root.localToWorld(new THREE.Vector3(0, 18.8, 5.8));
+                                const spreadX = (Math.random() - 0.5) * 14;
+                                const spreadZ = (Math.random() - 0.5) * 14;
+                                const target = new THREE.Vector3(
+                                    playerPos.x + spreadX,
+                                    Math.max(0.4, playerPos.y - 1.2),
+                                    playerPos.z + spreadZ
+                                );
+                                spawnPlasmaFireball(mouthWorld, target, isP2);
+                            }
+                            if (z.kaijuActionTimer <= 0) {
+                                m.mouthCore.visible = false;
+                                z.kaijuState = 'idle';
+                                z.kaijuActionTimer = isP2 ? 2.0 : 3.1;
                             }
                         }
                     }
@@ -1076,9 +1438,11 @@ window.ZombieSystem = (function () {
                         z.pos.x += dirX * z.speed * dt;
                         z.pos.z += dirZ * z.speed * dt;
 
-                        // Smoothly face player
-                        const targetYaw = Math.atan2(dirX, dirZ);
-                        m.root.rotation.y = targetYaw;
+                        // Smoothly face player (unless mid tail-whip spin!)
+                        if (!(z.type === 'godzilla' && z.kaijuState === 'tail_whip')) {
+                            const targetYaw = Math.atan2(dirX, dirZ);
+                            m.root.rotation.y = targetYaw;
+                        }
 
                         // Shamble/run limb animation
                         const strideRate = z.type === 'godzilla' ? 3.2 : (z.speed * 2.1);
@@ -1140,14 +1504,65 @@ window.ZombieSystem = (function () {
                     m.root.position.copy(z.pos);
                 }
             }
+
+            // Update Godzilla Plasma Meteor Projectiles
+            for (let i = kaijuProjectiles.length - 1; i >= 0; i--) {
+                const p = kaijuProjectiles[i];
+                p.age += dt;
+                p.vel.y -= p.gravity * dt;
+                p.pos.addScaledVector(p.vel, dt);
+                p.mesh.position.copy(p.pos);
+                p.mesh.rotation.x += 5 * dt;
+                p.mesh.rotation.y += 6 * dt;
+
+                const hitPlayer = p.pos.distanceTo(playerPos) < 2.6;
+                const hitGround = p.pos.y <= 0.6;
+                if (hitGround || hitPlayer || p.age >= p.maxAge) {
+                    const boomPos = new THREE.Vector3(p.pos.x, Math.max(0.3, p.pos.y), p.pos.z);
+                    GameAudio.playSlam(0.85);
+                    spawnKaijuRing(boomPos, p.color, 9.5, 0.55, Math.max(0.25, boomPos.y * 0.4));
+                    if (callbacks && callbacks.onKaijuImpact) {
+                        callbacks.onKaijuImpact(boomPos, p.color, 0.55, 10.5);
+                    }
+                    scene.remove(p.mesh);
+                    p.mats.forEach((m) => m.dispose());
+                    kaijuProjectiles.splice(i, 1);
+                }
+            }
+
+            // Update Kaiju Attack Shockwave Rings
+            for (let i = kaijuRings.length - 1; i >= 0; i--) {
+                const r = kaijuRings[i];
+                r.age += dt;
+                if (r.age >= r.duration) {
+                    scene.remove(r.mesh);
+                    r.mesh.material.dispose();
+                    kaijuRings.splice(i, 1);
+                    continue;
+                }
+                const t = r.age / r.duration;
+                const sc = 1 + (1 - Math.pow(1 - t, 3)) * r.maxScale;
+                r.mesh.scale.set(sc, sc, 1);
+                r.mesh.material.opacity = (1 - t) * 0.9;
+            }
         }
 
         function reset() {
             for (let i = 0; i < zombies.length; i++) {
                 scene.remove(zombies[i].meshParts.root);
             }
+            for (let i = 0; i < kaijuProjectiles.length; i++) {
+                scene.remove(kaijuProjectiles[i].mesh);
+                kaijuProjectiles[i].mats.forEach((m) => m.dispose());
+            }
+            for (let i = 0; i < kaijuRings.length; i++) {
+                scene.remove(kaijuRings[i].mesh);
+                kaijuRings[i].mesh.material.dispose();
+            }
             zombies.length = 0;
             hitBoxes.length = 0;
+            kaijuProjectiles.length = 0;
+            kaijuRings.length = 0;
             toSpawnQueue = [];
             wave = 0;
             waveActive = false;
